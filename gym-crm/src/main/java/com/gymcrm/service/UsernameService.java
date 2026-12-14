@@ -1,10 +1,9 @@
 package com.gymcrm.service;
 
+import com.gymcrm.repository.UserRepository;
 import com.gymcrm.util.UsernameGenerator;
 import jakarta.annotation.PostConstruct;
 import lombok.extern.slf4j.Slf4j;
-import org.hibernate.Session;
-import org.hibernate.SessionFactory;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -22,7 +21,7 @@ public class UsernameService {
     private final Set<String> usernameRegistry = ConcurrentHashMap.newKeySet();
 
     private UsernameGenerator usernameGenerator;
-    private SessionFactory sessionFactory;   // may be null in Mockito unit tests
+    private UserRepository userRepository;   // may be null in Mockito unit tests
 
     @Autowired
     public void setUsernameGenerator(UsernameGenerator g) {
@@ -30,18 +29,17 @@ public class UsernameService {
     }
 
     @Autowired
-    public void setSessionFactory(SessionFactory sf) {
-        this.sessionFactory = sf;
+    public void setUserRepository(UserRepository userRepository) {
+        this.userRepository = userRepository;
     }
 
-    //Raw Hibernate session is used PostConstruct fires before the transaction proxy is active
+    //repository calls open their own short transaction, so this works in @PostConstruct
+    //(the schema is ready: Flyway/ddl run before the EntityManagerFactory that the repository depends on)
     @PostConstruct
     public void seedRegistryFromDb() {
-        if (sessionFactory == null) return; // guard for Mockito tests
-        try (Session session = sessionFactory.openSession()) {
-            List<String> existing = session
-                    .createQuery("SELECT u.username FROM User u", String.class)
-                    .list();
+        if (userRepository == null) return; // guard for Mockito tests
+        try {
+            List<String> existing = userRepository.findAllUsernames();
             usernameRegistry.addAll(existing);
             log.info("Username registry seeded with {} existing username(s)", existing.size());
         } catch (Exception e) {

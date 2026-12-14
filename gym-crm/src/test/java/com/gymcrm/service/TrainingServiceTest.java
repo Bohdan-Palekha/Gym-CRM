@@ -1,10 +1,10 @@
 package com.gymcrm.service;
 
 import com.gymcrm.client.event.TrainingAddedEvent;
-import com.gymcrm.dao.TraineeDao;
-import com.gymcrm.dao.TrainerDao;
-import com.gymcrm.dao.TrainingDao;
-import com.gymcrm.dao.TrainingTypeDao;
+import com.gymcrm.repository.TraineeRepository;
+import com.gymcrm.repository.TrainerRepository;
+import com.gymcrm.repository.TrainingRepository;
+import com.gymcrm.repository.TrainingTypeRepository;
 import com.gymcrm.exception.EntityNotFoundException;
 import com.gymcrm.model.Trainee;
 import com.gymcrm.model.Trainer;
@@ -33,13 +33,13 @@ import static org.mockito.Mockito.*;
 class TrainingServiceTest {
 
     @Mock
-    private TrainingDao trainingDao;
+    private TrainingRepository trainingRepository;
     @Mock
-    private TraineeDao traineeDao;
+    private TraineeRepository traineeRepository;
     @Mock
-    private TrainerDao trainerDao;
+    private TrainerRepository trainerRepository;
     @Mock
-    private TrainingTypeDao trainingTypeDao;
+    private TrainingTypeRepository trainingTypeRepository;
     @Mock
     private ApplicationEventPublisher eventPublisher;
 
@@ -51,10 +51,10 @@ class TrainingServiceTest {
     @BeforeEach
     void setUp() {
         service = new TrainingService();
-        service.setTrainingDao(trainingDao);
-        service.setTraineeDao(traineeDao);
-        service.setTrainerDao(trainerDao);
-        service.setTrainingTypeDao(trainingTypeDao);
+        service.setTrainingRepository(trainingRepository);
+        service.setTraineeRepository(traineeRepository);
+        service.setTrainerRepository(trainerRepository);
+        service.setTrainingTypeRepository(trainingTypeRepository);
         service.setEventPublisher(eventPublisher);
 
         yogaType = new TrainingType(1L, TrainingType.TrainingTypeName.YOGA);
@@ -84,11 +84,11 @@ class TrainingServiceTest {
         @Test
         @DisplayName("valid input creates and returns training")
         void validInput_creates() {
-            when(traineeDao.findByUsername("Alice.Smith")).thenReturn(Optional.of(trainee));
-            when(trainerDao.findByUsername("Bob.Jones")).thenReturn(Optional.of(trainer));
-            when(trainingTypeDao.findByName(TrainingType.TrainingTypeName.YOGA))
+            when(traineeRepository.findByUsername("Alice.Smith")).thenReturn(Optional.of(trainee));
+            when(trainerRepository.findByUsername("Bob.Jones")).thenReturn(Optional.of(trainer));
+            when(trainingTypeRepository.findByName(TrainingType.TrainingTypeName.YOGA))
                     .thenReturn(Optional.of(yogaType));
-            when(trainingDao.save(any())).thenAnswer(inv -> {
+            when(trainingRepository.save(any())).thenAnswer(inv -> {
                 Training t = inv.getArgument(0);
                 t.setId(100L);
                 return t;
@@ -102,7 +102,7 @@ class TrainingServiceTest {
             assertEquals(60, result.getDurationMinutes());
             assertSame(trainee, result.getTrainee());
             assertSame(trainer, result.getTrainer());
-            verify(trainingDao).save(any(Training.class));
+            verify(trainingRepository).save(any(Training.class));
 
             ArgumentCaptor<TrainingAddedEvent> captor = ArgumentCaptor.forClass(TrainingAddedEvent.class);
             verify(eventPublisher).publishEvent(captor.capture());
@@ -112,30 +112,30 @@ class TrainingServiceTest {
         @Test
         @DisplayName("unknown trainee username throws EntityNotFoundException")
         void unknownTrainee_throws() {
-            when(traineeDao.findByUsername("ghost")).thenReturn(Optional.empty());
+            when(traineeRepository.findByUsername("ghost")).thenReturn(Optional.empty());
             assertThrows(EntityNotFoundException.class, () -> service.addTraining(
                     "ghost", "Bob.Jones", "Session", LocalDate.now(),
                     TrainingType.TrainingTypeName.YOGA, 30));
-            verifyNoInteractions(trainingDao);
+            verifyNoInteractions(trainingRepository);
         }
 
         @Test
         @DisplayName("unknown trainer username throws EntityNotFoundException")
         void unknownTrainer_throws() {
-            when(traineeDao.findByUsername("Alice.Smith")).thenReturn(Optional.of(trainee));
-            when(trainerDao.findByUsername("ghost")).thenReturn(Optional.empty());
+            when(traineeRepository.findByUsername("Alice.Smith")).thenReturn(Optional.of(trainee));
+            when(trainerRepository.findByUsername("ghost")).thenReturn(Optional.empty());
             assertThrows(EntityNotFoundException.class, () -> service.addTraining(
                     "Alice.Smith", "ghost", "Session", LocalDate.now(),
                     TrainingType.TrainingTypeName.YOGA, 30));
-            verifyNoInteractions(trainingDao);
+            verifyNoInteractions(trainingRepository);
         }
 
         @Test
         @DisplayName("training type not in DB throws EntityNotFoundException")
         void typeNotFound_throws() {
-            when(traineeDao.findByUsername("Alice.Smith")).thenReturn(Optional.of(trainee));
-            when(trainerDao.findByUsername("Bob.Jones")).thenReturn(Optional.of(trainer));
-            when(trainingTypeDao.findByName(TrainingType.TrainingTypeName.ZUMBA))
+            when(traineeRepository.findByUsername("Alice.Smith")).thenReturn(Optional.of(trainee));
+            when(trainerRepository.findByUsername("Bob.Jones")).thenReturn(Optional.of(trainer));
+            when(trainingTypeRepository.findByName(TrainingType.TrainingTypeName.ZUMBA))
                     .thenReturn(Optional.empty());
             assertThrows(EntityNotFoundException.class, () -> service.addTraining(
                     "Alice.Smith", "Bob.Jones", "Session", LocalDate.now(),
@@ -181,11 +181,11 @@ class TrainingServiceTest {
         @Test
         @DisplayName("derives training type from the trainer's own specialization")
         void derivesTypeFromTrainerSpecialization() {
-            when(trainerDao.findByUsername("Bob.Jones")).thenReturn(Optional.of(trainer));
-            when(traineeDao.findByUsername("Alice.Smith")).thenReturn(Optional.of(trainee));
-            when(trainingTypeDao.findByName(TrainingType.TrainingTypeName.YOGA))
+            when(trainerRepository.findByUsername("Bob.Jones")).thenReturn(Optional.of(trainer));
+            when(traineeRepository.findByUsername("Alice.Smith")).thenReturn(Optional.of(trainee));
+            when(trainingTypeRepository.findByName(TrainingType.TrainingTypeName.YOGA))
                     .thenReturn(Optional.of(yogaType));
-            when(trainingDao.save(any())).thenAnswer(inv -> {
+            when(trainingRepository.save(any())).thenAnswer(inv -> {
                 Training t = inv.getArgument(0);
                 t.setId(101L);
                 return t;
@@ -202,10 +202,10 @@ class TrainingServiceTest {
         @Test
         @DisplayName("unknown trainer username throws EntityNotFoundException before resolving type")
         void unknownTrainer_throws() {
-            when(trainerDao.findByUsername("ghost")).thenReturn(Optional.empty());
+            when(trainerRepository.findByUsername("ghost")).thenReturn(Optional.empty());
             assertThrows(EntityNotFoundException.class, () -> service.addTraining(
                     "Alice.Smith", "ghost", "Session", LocalDate.now(), 30));
-            verifyNoInteractions(trainingDao);
+            verifyNoInteractions(trainingRepository);
         }
     }
 
@@ -216,22 +216,22 @@ class TrainingServiceTest {
         @Test
         @DisplayName("valid ids creates training")
         void valid_creates() {
-            when(traineeDao.findById(1L)).thenReturn(Optional.of(trainee));
-            when(trainerDao.findById(2L)).thenReturn(Optional.of(trainer));
-            when(trainingDao.save(any())).thenAnswer(inv -> inv.getArgument(0));
+            when(traineeRepository.findById(1L)).thenReturn(Optional.of(trainee));
+            when(trainerRepository.findById(2L)).thenReturn(Optional.of(trainer));
+            when(trainingRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
             Training result = service.createTraining(
                     1L, 2L, "Evening Flow", yogaType, LocalDate.of(2024, 6, 1), 45);
 
             assertEquals("Evening Flow", result.getTrainingName());
-            verify(trainingDao).save(any(Training.class));
+            verify(trainingRepository).save(any(Training.class));
             verify(eventPublisher).publishEvent(any(TrainingAddedEvent.class));
         }
 
         @Test
         @DisplayName("unknown trainee id throws EntityNotFoundException")
         void unknownTrainee_throws() {
-            when(traineeDao.findById(99L)).thenReturn(Optional.empty());
+            when(traineeRepository.findById(99L)).thenReturn(Optional.empty());
             assertThrows(EntityNotFoundException.class, () ->
                     service.createTraining(99L, 2L, "Flow", yogaType, LocalDate.now(), 30));
         }
@@ -253,7 +253,7 @@ class TrainingServiceTest {
         @Test
         @DisplayName("no event is published when the trainer/trainee lookup fails before any save")
         void notFound_publishesNothing() {
-            when(traineeDao.findByUsername("ghost")).thenReturn(Optional.empty());
+            when(traineeRepository.findByUsername("ghost")).thenReturn(Optional.empty());
             assertThrows(EntityNotFoundException.class, () -> service.addTraining(
                     "ghost", "Bob.Jones", "Session", LocalDate.now(),
                     TrainingType.TrainingTypeName.YOGA, 30));
@@ -268,32 +268,32 @@ class TrainingServiceTest {
         @Test
         @DisplayName("selectAllTrainings delegates to dao.findAll()")
         void selectAll_delegates() {
-            when(trainingDao.findAll()).thenReturn(List.of());
+            when(trainingRepository.findAll()).thenReturn(List.of());
             assertTrue(service.selectAllTrainings().isEmpty());
-            verify(trainingDao).findAll();
+            verify(trainingRepository).findAll();
         }
 
         @Test
         @DisplayName("selectTrainingsByTrainee delegates with correct id")
         void byTrainee_delegates() {
-            when(trainingDao.findByTraineeId(1L)).thenReturn(List.of());
+            when(trainingRepository.findByTraineeId(1L)).thenReturn(List.of());
             service.selectTrainingsByTrainee(1L);
-            verify(trainingDao).findByTraineeId(1L);
+            verify(trainingRepository).findByTraineeId(1L);
         }
 
         @Test
         @DisplayName("selectTrainingsByTrainer delegates with correct id")
         void byTrainer_delegates() {
-            when(trainingDao.findByTrainerId(2L)).thenReturn(List.of());
+            when(trainingRepository.findByTrainerId(2L)).thenReturn(List.of());
             service.selectTrainingsByTrainer(2L);
-            verify(trainingDao).findByTrainerId(2L);
+            verify(trainingRepository).findByTrainerId(2L);
         }
 
         @Test
         @DisplayName("selectTraining returns Optional from dao.findById()")
         void selectTraining_returnsOptional() {
             Training training = new Training();
-            when(trainingDao.findById(100L)).thenReturn(Optional.of(training));
+            when(trainingRepository.findById(100L)).thenReturn(Optional.of(training));
             assertEquals(Optional.of(training), service.selectTraining(100L));
         }
     }

@@ -1,10 +1,10 @@
 package com.gymcrm.service;
 
 import com.gymcrm.client.event.TrainingAddedEvent;
-import com.gymcrm.dao.TraineeDao;
-import com.gymcrm.dao.TrainerDao;
-import com.gymcrm.dao.TrainingDao;
-import com.gymcrm.dao.TrainingTypeDao;
+import com.gymcrm.repository.TraineeRepository;
+import com.gymcrm.repository.TrainerRepository;
+import com.gymcrm.repository.TrainingRepository;
+import com.gymcrm.repository.TrainingTypeRepository;
 import com.gymcrm.exception.EntityNotFoundException;
 import com.gymcrm.model.Trainee;
 import com.gymcrm.model.Trainer;
@@ -29,34 +29,35 @@ import java.util.Optional;
 public class TrainingService {
 
 
-    private TrainingDao trainingDao;
-    private TraineeDao traineeDao;
-    private TrainerDao trainerDao;
-    private TrainingTypeDao trainingTypeDao;
+    private TrainingRepository trainingRepository;
+    private TraineeRepository traineeRepository;
+    private TrainerRepository trainerRepository;
+    private TrainingTypeRepository trainingTypeRepository;
     private ApplicationEventPublisher eventPublisher;
 
     @Autowired
-    public void setTrainingDao(TrainingDao d) {
-        this.trainingDao = d;
+    public void setTrainingRepository(TrainingRepository d) {
+        this.trainingRepository = d;
     }
 
     @Autowired
-    public void setTraineeDao(TraineeDao d) {
-        this.traineeDao = d;
+    public void setTraineeRepository(TraineeRepository d) {
+        this.traineeRepository = d;
     }
 
     @Autowired
-    public void setTrainerDao(TrainerDao d) {
-        this.trainerDao = d;
+    public void setTrainerRepository(TrainerRepository d) {
+        this.trainerRepository = d;
     }
 
     @Autowired
-    public void setTrainingTypeDao(TrainingTypeDao d) {
-        this.trainingTypeDao = d;
+    public void setTrainingTypeRepository(TrainingTypeRepository d) {
+        this.trainingTypeRepository = d;
     }
 
     //microservices task 4
-    //TrainingAddedEvent is picked up (AFTER_COMMIT, async) by client.TrainerWorkloadEventListener for workload service
+    //TrainingAddedEvent is recorded as an outbox row by outbox.OutboxRecorder inside THIS transaction (so it is committed or
+    //rolled back with the training), then published to the workload service by outbox.OutboxRelay
     @Autowired
     public void setEventPublisher(ApplicationEventPublisher eventPublisher) {
         this.eventPublisher = eventPublisher;
@@ -84,13 +85,13 @@ public class TrainingService {
             throw new IllegalArgumentException("trainingTypeName must not be null");
         }
 
-        Trainee trainee = traineeDao.findByUsername(traineeUsername).orElseThrow(() ->
+        Trainee trainee = traineeRepository.findByUsername(traineeUsername).orElseThrow(() ->
                 new EntityNotFoundException(
                         "Cannot create training — trainee not found: " + traineeUsername));
-        Trainer trainer = trainerDao.findByUsername(trainerUsername).orElseThrow(() ->
+        Trainer trainer = trainerRepository.findByUsername(trainerUsername).orElseThrow(() ->
                 new EntityNotFoundException(
                         "Cannot create training — trainer not found: " + trainerUsername));
-        TrainingType type = trainingTypeDao.findByName(trainingTypeName).orElseThrow(() ->
+        TrainingType type = trainingTypeRepository.findByName(trainingTypeName).orElseThrow(() ->
                 new EntityNotFoundException("TrainingType not found: " + trainingTypeName));
 
         Training training = new Training();
@@ -101,7 +102,7 @@ public class TrainingService {
         training.setTrainingType(type);
         training.setDurationMinutes(durationMinutes);
 
-        Training saved = trainingDao.save(training);
+        Training saved = trainingRepository.save(training);
         eventPublisher.publishEvent(new TrainingAddedEvent(this, saved));
         log.info("Created training name={} trainee={} trainer={}",
                 trainingName, traineeUsername, trainerUsername);
@@ -116,7 +117,7 @@ public class TrainingService {
     public Training addTraining(String traineeUsername, String trainerUsername,
                                 String trainingName, LocalDate trainingDate,
                                 int durationMinutes) {
-        Trainer trainer = trainerDao.findByUsername(trainerUsername).orElseThrow(() ->
+        Trainer trainer = trainerRepository.findByUsername(trainerUsername).orElseThrow(() ->
                 new EntityNotFoundException(
                         "Cannot create training — trainer not found: " + trainerUsername));
         return addTraining(traineeUsername, trainerUsername, trainingName, trainingDate,
@@ -129,10 +130,10 @@ public class TrainingService {
                                    String trainingName, TrainingType trainingType,
                                    LocalDate trainingDate, int durationMinutes) {
 
-        Trainee trainee = traineeDao.findById(traineeId).orElseThrow(() ->
+        Trainee trainee = traineeRepository.findById(traineeId).orElseThrow(() ->
                 new EntityNotFoundException(
                         "Cannot create training — trainee not found: id=" + traineeId));
-        Trainer trainer = trainerDao.findById(trainerId).orElseThrow(() ->
+        Trainer trainer = trainerRepository.findById(trainerId).orElseThrow(() ->
                 new EntityNotFoundException(
                         "Cannot create training — trainer not found: id=" + trainerId));
 
@@ -144,7 +145,7 @@ public class TrainingService {
         training.setTrainingDate(trainingDate);
         training.setDurationMinutes(durationMinutes);
 
-        Training saved = trainingDao.save(training);
+        Training saved = trainingRepository.save(training);
         eventPublisher.publishEvent(new TrainingAddedEvent(this, saved));
         log.info("Created training name={} traineeId={} trainerId={}",
                 trainingName, traineeId, trainerId);
@@ -155,21 +156,21 @@ public class TrainingService {
 
     @Transactional(readOnly = true)
     public Optional<Training> selectTraining(Long id) {
-        return trainingDao.findById(id);
+        return trainingRepository.findById(id);
     }
 
     @Transactional(readOnly = true)
     public List<Training> selectAllTrainings() {
-        return trainingDao.findAll();
+        return trainingRepository.findAll();
     }
 
     @Transactional(readOnly = true)
     public List<Training> selectTrainingsByTrainee(Long traineeId) {
-        return trainingDao.findByTraineeId(traineeId);
+        return trainingRepository.findByTraineeId(traineeId);
     }
 
     @Transactional(readOnly = true)
     public List<Training> selectTrainingsByTrainer(Long trainerId) {
-        return trainingDao.findByTrainerId(trainerId);
+        return trainingRepository.findByTrainerId(trainerId);
     }
 }

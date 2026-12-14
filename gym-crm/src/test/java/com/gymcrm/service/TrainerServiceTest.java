@@ -1,8 +1,8 @@
 package com.gymcrm.service;
 
-import com.gymcrm.dao.TrainerDao;
-import com.gymcrm.dao.TrainingDao;
-import com.gymcrm.dao.TrainingTypeDao;
+import com.gymcrm.repository.TrainerRepository;
+import com.gymcrm.repository.TrainingRepository;
+import com.gymcrm.repository.TrainingTypeRepository;
 import com.gymcrm.exception.EntityNotFoundException;
 import com.gymcrm.exception.InvalidStateException;
 import com.gymcrm.model.Trainer;
@@ -31,11 +31,11 @@ import static org.mockito.Mockito.*;
 class TrainerServiceTest {
 
     @Mock
-    private TrainerDao trainerDao;
+    private TrainerRepository trainerRepository;
     @Mock
-    private TrainingDao trainingDao;
+    private TrainingRepository trainingRepository;
     @Mock
-    private TrainingTypeDao trainingTypeDao;
+    private TrainingTypeRepository trainingTypeRepository;
     @Mock
     private PasswordGenerator passwordGenerator;
     @Mock
@@ -52,9 +52,9 @@ class TrainerServiceTest {
     @BeforeEach
     void setUp() {
         service = new TrainerService();
-        service.setTrainerDao(trainerDao);
-        service.setTrainingDao(trainingDao);
-        service.setTrainingTypeDao(trainingTypeDao);
+        service.setTrainerRepository(trainerRepository);
+        service.setTrainingRepository(trainingRepository);
+        service.setTrainingTypeRepository(trainingTypeRepository);
         service.setPasswordGenerator(passwordGenerator);
         service.setUsernameService(usernameService);
         service.setGymMetrics(gymMetrics);
@@ -80,9 +80,9 @@ class TrainerServiceTest {
             when(usernameService.reserveUsername("Bob", "Jones")).thenReturn("Bob.Jones");
             when(passwordGenerator.generate()).thenReturn("gen123456");
             when(passwordEncoder.encode("gen123456")).thenReturn("$2a$hashed-gen123456");
-            when(trainingTypeDao.findByName(TrainingType.TrainingTypeName.YOGA))
+            when(trainingTypeRepository.findByName(TrainingType.TrainingTypeName.YOGA))
                     .thenReturn(Optional.of(yogaType));
-            when(trainerDao.save(any())).thenAnswer(inv -> {
+            when(trainerRepository.save(any())).thenAnswer(inv -> {
                 Trainer t = inv.getArgument(0);
                 t.setId(2L);
                 return t;
@@ -96,7 +96,7 @@ class TrainerServiceTest {
                     result.getSpecialization().getTrainingTypeName());
             assertEquals("$2a$hashed-gen123456", result.getPassword(), "the hash is what gets persisted");
             assertEquals("gen123456", result.getRawPassword(), "the plaintext is still available once, for the response");
-            verify(trainerDao).save(argThat(t -> "$2a$hashed-gen123456".equals(t.getPassword())));
+            verify(trainerRepository).save(argThat(t -> "$2a$hashed-gen123456".equals(t.getPassword())));
             verify(gymMetrics).incrementTrainerRegistrations();
         }
 
@@ -105,13 +105,13 @@ class TrainerServiceTest {
         void nullSpecialization_throws() {
             assertThrows(IllegalArgumentException.class,
                     () -> service.createTrainer("Bob", "Jones", null));
-            verifyNoInteractions(trainerDao);
+            verifyNoInteractions(trainerRepository);
         }
 
         @Test
         @DisplayName("specialization not in DB throws EntityNotFoundException")
         void specializationNotFound_throws() {
-            when(trainingTypeDao.findByName(TrainingType.TrainingTypeName.FITNESS))
+            when(trainingTypeRepository.findByName(TrainingType.TrainingTypeName.FITNESS))
                     .thenReturn(Optional.empty());
             assertThrows(EntityNotFoundException.class, () ->
                     service.createTrainer("Bob", "Jones", TrainingType.TrainingTypeName.FITNESS));
@@ -125,21 +125,21 @@ class TrainerServiceTest {
         @Test
         @DisplayName("selectTrainerByUsername returns matching trainer")
         void selectByUsername_returnsTrainer() {
-            when(trainerDao.findByUsername("Bob.Jones")).thenReturn(Optional.of(sampleTrainer));
+            when(trainerRepository.findByUsername("Bob.Jones")).thenReturn(Optional.of(sampleTrainer));
             assertTrue(service.selectTrainerByUsername("Bob.Jones").isPresent());
         }
 
         @Test
         @DisplayName("selectTrainer(Long) delegates to findById")
         void selectById_delegates() {
-            when(trainerDao.findById(2L)).thenReturn(Optional.of(sampleTrainer));
+            when(trainerRepository.findById(2L)).thenReturn(Optional.of(sampleTrainer));
             assertTrue(service.selectTrainer(2L).isPresent());
         }
 
         @Test
         @DisplayName("selectAllTrainers delegates to findAll")
         void selectAll_delegates() {
-            when(trainerDao.findAll()).thenReturn(List.of(sampleTrainer));
+            when(trainerRepository.findAll()).thenReturn(List.of(sampleTrainer));
             assertEquals(1, service.selectAllTrainers().size());
         }
     }
@@ -151,8 +151,8 @@ class TrainerServiceTest {
         @Test
         @DisplayName("existing trainer is merged and returned")
         void existing_updates() {
-            when(trainerDao.findById(2L)).thenReturn(Optional.of(sampleTrainer));
-            when(trainerDao.update(sampleTrainer)).thenReturn(sampleTrainer);
+            when(trainerRepository.findById(2L)).thenReturn(Optional.of(sampleTrainer));
+            when(trainerRepository.update(sampleTrainer)).thenReturn(sampleTrainer);
             assertSame(sampleTrainer, service.updateTrainer(sampleTrainer));
         }
 
@@ -160,7 +160,7 @@ class TrainerServiceTest {
         @DisplayName("non-existing id throws EntityNotFoundException")
         void nonExistingId_throws() {
             sampleTrainer.setId(99L);
-            when(trainerDao.findById(99L)).thenReturn(Optional.empty());
+            when(trainerRepository.findById(99L)).thenReturn(Optional.empty());
             assertThrows(EntityNotFoundException.class,
                     () -> service.updateTrainer(sampleTrainer));
         }
@@ -174,15 +174,15 @@ class TrainerServiceTest {
         @DisplayName("sets active flag directly on Trainer (no getUser() layer)")
         void setsActiveFlagDirectly() {
             sampleTrainer.setActive(true);
-            when(trainerDao.findByUsername("Bob.Jones")).thenReturn(Optional.of(sampleTrainer));
-            when(trainerDao.update(any())).thenReturn(sampleTrainer);
+            when(trainerRepository.findByUsername("Bob.Jones")).thenReturn(Optional.of(sampleTrainer));
+            when(trainerRepository.update(any())).thenReturn(sampleTrainer);
             assertFalse(service.activateDeactivate("Bob.Jones", false).isActive());
         }
 
         @Test
         @DisplayName("unknown username throws EntityNotFoundException")
         void unknownUsername_throws() {
-            when(trainerDao.findByUsername("nobody")).thenReturn(Optional.empty());
+            when(trainerRepository.findByUsername("nobody")).thenReturn(Optional.empty());
             assertThrows(EntityNotFoundException.class,
                     () -> service.activateDeactivate("nobody", true));
         }
@@ -191,11 +191,11 @@ class TrainerServiceTest {
         @DisplayName("requesting the state the trainer is already in throws InvalidStateException, not a silent no-op (RESTtask note 9)")
         void alreadyInRequestedState_throws() {
             sampleTrainer.setActive(true);
-            when(trainerDao.findByUsername("Bob.Jones")).thenReturn(Optional.of(sampleTrainer));
+            when(trainerRepository.findByUsername("Bob.Jones")).thenReturn(Optional.of(sampleTrainer));
 
             assertThrows(InvalidStateException.class,
                     () -> service.activateDeactivate("Bob.Jones", true));
-            verify(trainerDao, never()).update(any());
+            verify(trainerRepository, never()).update(any());
         }
     }
 
@@ -204,20 +204,20 @@ class TrainerServiceTest {
     class GetTrainerTrainings {
 
         @Test
-        @DisplayName("delegates to TrainingDao with all criteria")
+        @DisplayName("delegates to TrainingRepository with all criteria")
         void delegatesWithAllCriteria() {
             LocalDate from = LocalDate.of(2024, 1, 1);
             LocalDate to = LocalDate.of(2024, 6, 30);
-            when(trainingDao.findByTrainerCriteria("Bob.Jones", from, to, "Alice"))
+            when(trainingRepository.findByTrainerCriteria("Bob.Jones", from, to, "Alice"))
                     .thenReturn(List.of());
             service.getTrainerTrainings("Bob.Jones", from, to, "Alice");
-            verify(trainingDao).findByTrainerCriteria("Bob.Jones", from, to, "Alice");
+            verify(trainingRepository).findByTrainerCriteria("Bob.Jones", from, to, "Alice");
         }
 
         @Test
         @DisplayName("null criteria passes through")
         void nullCriteria_passesThrough() {
-            when(trainingDao.findByTrainerCriteria("Bob.Jones", null, null, null))
+            when(trainingRepository.findByTrainerCriteria("Bob.Jones", null, null, null))
                     .thenReturn(List.of());
             service.getTrainerTrainings("Bob.Jones", null, null, null);
         }
@@ -230,14 +230,14 @@ class TrainerServiceTest {
         @Test
         @DisplayName("present trainer is returned")
         void presentTrainer_returned() {
-            when(trainerDao.findByUsername("Bob.Jones")).thenReturn(Optional.of(sampleTrainer));
+            when(trainerRepository.findByUsername("Bob.Jones")).thenReturn(Optional.of(sampleTrainer));
             assertSame(sampleTrainer, service.selectTrainerProfileByUsername("Bob.Jones").orElseThrow());
         }
 
         @Test
         @DisplayName("unknown username returns empty Optional")
         void unknownUsername_returnsEmpty() {
-            when(trainerDao.findByUsername("ghost")).thenReturn(Optional.empty());
+            when(trainerRepository.findByUsername("ghost")).thenReturn(Optional.empty());
             assertTrue(service.selectTrainerProfileByUsername("ghost").isEmpty());
         }
     }
@@ -249,8 +249,8 @@ class TrainerServiceTest {
         @Test
         @DisplayName("valid update mutates scalar fields but never touches specialization")
         void validUpdate_neverTouchesSpecialization() {
-            when(trainerDao.findByUsername("Bob.Jones")).thenReturn(Optional.of(sampleTrainer));
-            when(trainerDao.update(sampleTrainer)).thenReturn(sampleTrainer);
+            when(trainerRepository.findByUsername("Bob.Jones")).thenReturn(Optional.of(sampleTrainer));
+            when(trainerRepository.update(sampleTrainer)).thenReturn(sampleTrainer);
 
             Trainer result = service.updateTrainerProfile("Bob.Jones", "Robert", "Jones", false);
 
@@ -269,13 +269,13 @@ class TrainerServiceTest {
                     .when(usernameService).validateName(eq(""), eq("lastName"));
             assertThrows(IllegalArgumentException.class,
                     () -> service.updateTrainerProfile("Bob.Jones", "Bob", "", true));
-            verifyNoInteractions(trainerDao);
+            verifyNoInteractions(trainerRepository);
         }
 
         @Test
         @DisplayName("unknown username throws EntityNotFoundException")
         void unknownUsername_throws() {
-            when(trainerDao.findByUsername("ghost")).thenReturn(Optional.empty());
+            when(trainerRepository.findByUsername("ghost")).thenReturn(Optional.empty());
             assertThrows(EntityNotFoundException.class, () ->
                     service.updateTrainerProfile("ghost", "A", "B", true));
         }

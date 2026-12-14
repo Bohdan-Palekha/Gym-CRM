@@ -1,35 +1,20 @@
 package com.gymcrm.aspect;
 
-import com.gymcrm.config.AppConfig;
 import com.gymcrm.service.TraineeService;
 import com.gymcrm.service.TrainerService;
 import com.gymcrm.service.TrainingService;
-import io.micrometer.core.instrument.MeterRegistry;
-import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.aop.support.AopUtils;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Configuration;
-import org.springframework.test.context.TestPropertySource;
-import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
+import org.springframework.boot.test.context.SpringBootTest;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-@SpringJUnitConfig(classes = {AppConfig.class, LoggingAspectIntegrationTest.TestMetricsConfig.class})
-@TestPropertySource(locations = "classpath:application.properties")
+@SpringBootTest(properties = "spring.datasource.url=jdbc:h2:mem:gymcrm_aspect_it;DB_CLOSE_DELAY=-1;MODE=MySQL")
 @DisplayName("LoggingAspect — AOP proxy-presence integration tests")
 class LoggingAspectIntegrationTest {
-
-    @Configuration
-    static class TestMetricsConfig {
-        @Bean
-        MeterRegistry meterRegistry() {
-            return new SimpleMeterRegistry();
-        }
-    }
 
     @Autowired private TraineeService traineeService;
     @Autowired private TrainerService trainerService;

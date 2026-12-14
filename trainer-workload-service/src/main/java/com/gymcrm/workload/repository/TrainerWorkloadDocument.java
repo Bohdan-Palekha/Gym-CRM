@@ -7,6 +7,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.PositiveOrZero;
 import org.springframework.data.annotation.Id;
+import org.springframework.data.annotation.PersistenceCreator;
 import org.springframework.data.annotation.Version;
 import org.springframework.data.domain.Persistable;
 import org.springframework.data.mongodb.core.index.CompoundIndex;
@@ -45,15 +46,30 @@ public record TrainerWorkloadDocument(
         //this class spring data how to detect new, not relying on id null
         //which would be false and would make first save for a trainer look like an update
         @Version
-        Long version
+        Long version,
+        //ids of the most recently applied events (oldest first, bounded), so a broker redelivery of an event that was
+        //already applied is recognised and skipped. Lives IN this document on purpose: the delta and its id are written
+        //by the same versioned save, which makes "apply exactly once" atomic without a transaction or a second collection.
+        //absent in documents written before this field existed
+        List<String> processedEventIds
 ) implements Persistable<String> {
 
+    //redelivery happens within seconds, a trainer never has this many events in between
+    static final int MAX_REMEMBERED_EVENT_IDS = 500;
+
+    @PersistenceCreator
     public TrainerWorkloadDocument {
         years = (years == null) ? List.of() : List.copyOf(years);
+        processedEventIds = (processedEventIds == null) ? List.of() : List.copyOf(processedEventIds);
+    }
+
+    public TrainerWorkloadDocument(String username, String firstName, String lastName, Boolean status,
+                                   List<YearEntry> years, Long version) {
+        this(username, firstName, lastName, status, years, version, List.of());
     }
 
     public static TrainerWorkloadDocument blank(String username) {
-        return new TrainerWorkloadDocument(username, null, null, null, List.of(), null);
+        return new TrainerWorkloadDocument(username, null, null, null, List.of(), null, List.of());
     }
 
     @Override
@@ -69,7 +85,7 @@ public record TrainerWorkloadDocument(
     //refreshes the mutable identity fields
     //keeps username/years/version
     public TrainerWorkloadDocument withIdentity(String newFirstName, String newLastName, boolean newStatus) {
-        return new TrainerWorkloadDocument(username, newFirstName, newLastName, newStatus, years, version);
+        return new TrainerWorkloadDocument(username, newFirstName, newLastName, newStatus, years, version, processedEventIds);
     }
 
     //locate (or create) the year -> month bucket and add deltaMinutes to it
@@ -80,7 +96,7 @@ public record TrainerWorkloadDocument(
 
         if (yearIndex < 0) {
             updatedYears.add(new YearEntry(year, List.of(new MonthEntry(month, clampAtZero(deltaMinutes)))));
-            return new TrainerWorkloadDocument(username, firstName, lastName, status, updatedYears, version);
+            return new TrainerWorkloadDocument(username, firstName, lastName, status, updatedYears, version, processedEventIds);
         }
 
         YearEntry targetYear = updatedYears.get(yearIndex);
@@ -94,7 +110,24 @@ public record TrainerWorkloadDocument(
             updatedMonths.set(monthIndex, new MonthEntry(month, newDuration));
         }
         updatedYears.set(yearIndex, new YearEntry(year, updatedMonths));
-        return new TrainerWorkloadDocument(username, firstName, lastName, status, updatedYears, version);
+        return new TrainerWorkloadDocument(username, firstName, lastName, status, updatedYears, version, processedEventIds);
+    }
+
+    public boolean hasProcessed(String eventId) {
+        return eventId != null && processedEventIds.contains(eventId);
+    }
+
+    //remembers an applied event; keeps only the newest MAX_REMEMBERED_EVENT_IDS. A null id (producer without ids) is not tracked
+    public TrainerWorkloadDocument withProcessedEvent(String eventId) {
+        if (eventId == null) {
+            return this;
+        }
+        List<String> remembered = new ArrayList<>(processedEventIds);
+        remembered.add(eventId);
+        if (remembered.size() > MAX_REMEMBERED_EVENT_IDS) {
+            remembered = new ArrayList<>(remembered.subList(remembered.size() - MAX_REMEMBERED_EVENT_IDS, remembered.size()));
+        }
+        return new TrainerWorkloadDocument(username, firstName, lastName, status, years, version, remembered);
     }
 
     //used by the single month query, unlike full history view, never omits a zero

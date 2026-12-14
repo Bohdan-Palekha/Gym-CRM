@@ -1,9 +1,9 @@
 package com.gymcrm.service;
 
 import com.gymcrm.client.event.TrainingsRemovedEvent;
-import com.gymcrm.dao.TraineeDao;
-import com.gymcrm.dao.TrainerDao;
-import com.gymcrm.dao.TrainingDao;
+import com.gymcrm.repository.TraineeRepository;
+import com.gymcrm.repository.TrainerRepository;
+import com.gymcrm.repository.TrainingRepository;
 import com.gymcrm.exception.EntityNotFoundException;
 import com.gymcrm.exception.InvalidStateException;
 import com.gymcrm.model.Trainee;
@@ -37,11 +37,11 @@ import static org.mockito.Mockito.*;
 class TraineeServiceTest {
 
     @Mock
-    private TraineeDao traineeDao;
+    private TraineeRepository traineeRepository;
     @Mock
-    private TrainerDao trainerDao;
+    private TrainerRepository trainerRepository;
     @Mock
-    private TrainingDao trainingDao;
+    private TrainingRepository trainingRepository;
     @Mock
     private PasswordGenerator passwordGenerator;
     @Mock
@@ -59,9 +59,9 @@ class TraineeServiceTest {
     @BeforeEach
     void setUp() {
         service = new TraineeService();
-        service.setTraineeDao(traineeDao);
-        service.setTrainerDao(trainerDao);
-        service.setTrainingDao(trainingDao);
+        service.setTraineeRepository(traineeRepository);
+        service.setTrainerRepository(trainerRepository);
+        service.setTrainingRepository(trainingRepository);
         service.setPasswordGenerator(passwordGenerator);
         service.setUsernameService(usernameService);
         service.setGymMetrics(gymMetrics);
@@ -88,7 +88,7 @@ class TraineeServiceTest {
             when(usernameService.reserveUsername("Alice", "Smith")).thenReturn("Alice.Smith");
             when(passwordGenerator.generate()).thenReturn("pass123456");
             when(passwordEncoder.encode("pass123456")).thenReturn("$2a$hashed-pass123456");
-            when(traineeDao.save(any(Trainee.class))).thenAnswer(inv -> {
+            when(traineeRepository.save(any(Trainee.class))).thenAnswer(inv -> {
                 Trainee t = inv.getArgument(0);
                 t.setId(1L);
                 return t;
@@ -100,7 +100,7 @@ class TraineeServiceTest {
             assertEquals("Alice.Smith", result.getUsername());
             assertEquals("$2a$hashed-pass123456", result.getPassword(), "the hash is what gets persisted");
             assertEquals("pass123456", result.getRawPassword(), "the plaintext is still available once, for the response");
-            verify(traineeDao).save(argThat(t -> "$2a$hashed-pass123456".equals(t.getPassword())));
+            verify(traineeRepository).save(argThat(t -> "$2a$hashed-pass123456".equals(t.getPassword())));
             verify(gymMetrics).incrementTraineeRegistrations();
         }
 
@@ -111,7 +111,7 @@ class TraineeServiceTest {
                     .when(usernameService).validateName(eq(""), eq("firstName"));
             assertThrows(IllegalArgumentException.class,
                     () -> service.createTrainee("", "Smith", null, null));
-            verifyNoInteractions(traineeDao);
+            verifyNoInteractions(traineeRepository);
         }
     }
 
@@ -122,21 +122,21 @@ class TraineeServiceTest {
         @Test
         @DisplayName("selectTraineeByUsername delegates and returns Optional")
         void selectByUsername_delegates() {
-            when(traineeDao.findByUsername("Alice.Smith")).thenReturn(Optional.of(sampleTrainee));
+            when(traineeRepository.findByUsername("Alice.Smith")).thenReturn(Optional.of(sampleTrainee));
             assertTrue(service.selectTraineeByUsername("Alice.Smith").isPresent());
         }
 
         @Test
         @DisplayName("selectTrainee(Long) delegates to findById")
         void selectById_delegates() {
-            when(traineeDao.findById(1L)).thenReturn(Optional.of(sampleTrainee));
+            when(traineeRepository.findById(1L)).thenReturn(Optional.of(sampleTrainee));
             assertTrue(service.selectTrainee(1L).isPresent());
         }
 
         @Test
         @DisplayName("selectAllTrainees delegates to findAll")
         void selectAll_delegates() {
-            when(traineeDao.findAll()).thenReturn(List.of(sampleTrainee));
+            when(traineeRepository.findAll()).thenReturn(List.of(sampleTrainee));
             assertEquals(1, service.selectAllTrainees().size());
         }
     }
@@ -148,8 +148,8 @@ class TraineeServiceTest {
         @Test
         @DisplayName("existing trainee is merged and returned")
         void existing_updates() {
-            when(traineeDao.findById(1L)).thenReturn(Optional.of(sampleTrainee));
-            when(traineeDao.update(sampleTrainee)).thenReturn(sampleTrainee);
+            when(traineeRepository.findById(1L)).thenReturn(Optional.of(sampleTrainee));
+            when(traineeRepository.update(sampleTrainee)).thenReturn(sampleTrainee);
             assertSame(sampleTrainee, service.updateTrainee(sampleTrainee));
         }
 
@@ -157,7 +157,7 @@ class TraineeServiceTest {
         @DisplayName("non-existing id throws EntityNotFoundException")
         void nonExistingId_throws() {
             sampleTrainee.setId(99L);
-            when(traineeDao.findById(99L)).thenReturn(Optional.empty());
+            when(traineeRepository.findById(99L)).thenReturn(Optional.empty());
             assertThrows(EntityNotFoundException.class, () -> service.updateTrainee(sampleTrainee));
         }
     }
@@ -170,8 +170,8 @@ class TraineeServiceTest {
         @DisplayName("sets active flag directly on Trainee (no getUser() layer)")
         void setsActiveFlagDirectly() {
             sampleTrainee.setActive(true);
-            when(traineeDao.findByUsername("Alice.Smith")).thenReturn(Optional.of(sampleTrainee));
-            when(traineeDao.update(any())).thenReturn(sampleTrainee);
+            when(traineeRepository.findByUsername("Alice.Smith")).thenReturn(Optional.of(sampleTrainee));
+            when(traineeRepository.update(any())).thenReturn(sampleTrainee);
 
             Trainee result = service.activateDeactivate("Alice.Smith", false);
             assertFalse(result.isActive());
@@ -180,7 +180,7 @@ class TraineeServiceTest {
         @Test
         @DisplayName("unknown username throws EntityNotFoundException")
         void unknownUsername_throws() {
-            when(traineeDao.findByUsername("nobody")).thenReturn(Optional.empty());
+            when(traineeRepository.findByUsername("nobody")).thenReturn(Optional.empty());
             assertThrows(EntityNotFoundException.class,
                     () -> service.activateDeactivate("nobody", true));
         }
@@ -189,11 +189,11 @@ class TraineeServiceTest {
         @DisplayName("requesting the state the trainee is already in throws InvalidStateException, not a silent no-op (RESTtask note 9)")
         void alreadyInRequestedState_throws() {
             sampleTrainee.setActive(true);
-            when(traineeDao.findByUsername("Alice.Smith")).thenReturn(Optional.of(sampleTrainee));
+            when(traineeRepository.findByUsername("Alice.Smith")).thenReturn(Optional.of(sampleTrainee));
 
             assertThrows(InvalidStateException.class,
                     () -> service.activateDeactivate("Alice.Smith", true));
-            verify(traineeDao, never()).update(any());
+            verify(traineeRepository, never()).update(any());
         }
     }
 
@@ -204,24 +204,24 @@ class TraineeServiceTest {
         @Test
         @DisplayName("deleteTrainee(Long) delegates to deleteById")
         void deleteById_delegates() {
-            when(trainingDao.findByTraineeId(1L)).thenReturn(List.of());
+            when(trainingRepository.findByTraineeId(1L)).thenReturn(List.of());
             service.deleteTrainee(1L);
-            verify(traineeDao).deleteById(1L);
+            verify(traineeRepository).deleteById(1L);
         }
 
         @Test
         @DisplayName("deleteTraineeByUsername delegates to deleteByUsername")
         void deleteByUsername_delegates() {
-            when(trainingDao.findByTraineeCriteria("Alice.Smith", null, null, null, null))
+            when(trainingRepository.findByTraineeCriteria("Alice.Smith", null, null, null, null))
                     .thenReturn(List.of());
             service.deleteTraineeByUsername("Alice.Smith");
-            verify(traineeDao).deleteByUsername("Alice.Smith");
+            verify(traineeRepository).deleteByUsername("Alice.Smith");
         }
 
         @Test
         @DisplayName("a trainee with no trainings publishes no workload event")
         void noTrainings_publishesNoEvent() {
-            when(trainingDao.findByTraineeId(1L)).thenReturn(List.of());
+            when(trainingRepository.findByTraineeId(1L)).thenReturn(List.of());
             service.deleteTrainee(1L);
             verifyNoInteractions(eventPublisher);
         }
@@ -239,13 +239,13 @@ class TraineeServiceTest {
             t1.setId(10L);
             Training t2 = new Training();
             t2.setId(11L);
-            when(trainingDao.findByTraineeId(1L)).thenReturn(List.of(t1, t2));
+            when(trainingRepository.findByTraineeId(1L)).thenReturn(List.of(t1, t2));
 
             service.deleteTrainee(1L);
 
-            InOrder order = inOrder(trainingDao, traineeDao, eventPublisher);
-            order.verify(trainingDao).findByTraineeId(1L);
-            order.verify(traineeDao).deleteById(1L);
+            InOrder order = inOrder(trainingRepository, traineeRepository, eventPublisher);
+            order.verify(trainingRepository).findByTraineeId(1L);
+            order.verify(traineeRepository).deleteById(1L);
             order.verify(eventPublisher).publishEvent(any(TrainingsRemovedEvent.class));
 
             ArgumentCaptor<TrainingsRemovedEvent> captor = ArgumentCaptor.forClass(TrainingsRemovedEvent.class);
@@ -259,14 +259,14 @@ class TraineeServiceTest {
         void byUsername_fetchesBeforeDeleteThenPublishes() {
             Training t1 = new Training();
             t1.setId(20L);
-            when(trainingDao.findByTraineeCriteria("Alice.Smith", null, null, null, null))
+            when(trainingRepository.findByTraineeCriteria("Alice.Smith", null, null, null, null))
                     .thenReturn(List.of(t1));
 
             service.deleteTraineeByUsername("Alice.Smith");
 
-            InOrder order = inOrder(trainingDao, traineeDao, eventPublisher);
-            order.verify(trainingDao).findByTraineeCriteria("Alice.Smith", null, null, null, null);
-            order.verify(traineeDao).deleteByUsername("Alice.Smith");
+            InOrder order = inOrder(trainingRepository, traineeRepository, eventPublisher);
+            order.verify(trainingRepository).findByTraineeCriteria("Alice.Smith", null, null, null, null);
+            order.verify(traineeRepository).deleteByUsername("Alice.Smith");
             order.verify(eventPublisher).publishEvent(any(TrainingsRemovedEvent.class));
 
             ArgumentCaptor<TrainingsRemovedEvent> captor = ArgumentCaptor.forClass(TrainingsRemovedEvent.class);
@@ -277,10 +277,10 @@ class TraineeServiceTest {
         @Test
         @DisplayName("a trainee with no trainings deletes cleanly and publishes no event")
         void byUsername_noTrainings_publishesNoEvent() {
-            when(trainingDao.findByTraineeCriteria("Alice.Smith", null, null, null, null))
+            when(trainingRepository.findByTraineeCriteria("Alice.Smith", null, null, null, null))
                     .thenReturn(List.of());
             service.deleteTraineeByUsername("Alice.Smith");
-            verify(traineeDao).deleteByUsername("Alice.Smith");
+            verify(traineeRepository).deleteByUsername("Alice.Smith");
             verifyNoInteractions(eventPublisher);
         }
     }
@@ -290,28 +290,28 @@ class TraineeServiceTest {
     class GetTraineeTrainings {
 
         @Test
-        @DisplayName("delegates to TrainingDao with all criteria")
+        @DisplayName("delegates to TrainingRepository with all criteria")
         void delegatesWithAllCriteria() {
             LocalDate from = LocalDate.of(2024, 1, 1);
             LocalDate to = LocalDate.of(2024, 12, 31);
-            when(trainingDao.findByTraineeCriteria(
+            when(trainingRepository.findByTraineeCriteria(
                     "Alice.Smith", from, to, "Bob", TrainingType.TrainingTypeName.YOGA))
                     .thenReturn(List.of());
 
             service.getTraineeTrainings("Alice.Smith", from, to, "Bob",
                     TrainingType.TrainingTypeName.YOGA);
 
-            verify(trainingDao).findByTraineeCriteria(
+            verify(trainingRepository).findByTraineeCriteria(
                     "Alice.Smith", from, to, "Bob", TrainingType.TrainingTypeName.YOGA);
         }
 
         @Test
         @DisplayName("null criteria passes through")
         void nullCriteria_passesThrough() {
-            when(trainingDao.findByTraineeCriteria("Alice.Smith", null, null, null, null))
+            when(trainingRepository.findByTraineeCriteria("Alice.Smith", null, null, null, null))
                     .thenReturn(List.of());
             service.getTraineeTrainings("Alice.Smith", null, null, null, null);
-            verify(trainingDao).findByTraineeCriteria("Alice.Smith", null, null, null, null);
+            verify(trainingRepository).findByTraineeCriteria("Alice.Smith", null, null, null, null);
         }
     }
 
@@ -320,9 +320,9 @@ class TraineeServiceTest {
     class NotAssigned {
 
         @Test
-        @DisplayName("delegates to TrainerDao")
+        @DisplayName("delegates to TrainerRepository")
         void delegates() {
-            when(trainerDao.findActiveNotAssignedToTrainee("Alice.Smith"))
+            when(trainerRepository.findActiveNotAssignedToTrainee("Alice.Smith"))
                     .thenReturn(List.of(new Trainer()));
             assertEquals(1, service.getNotAssignedActiveTrainers("Alice.Smith").size());
         }
@@ -340,20 +340,20 @@ class TraineeServiceTest {
             Trainer t2 = new Trainer();
             t2.setId(20L);
 
-            when(trainerDao.findByUsername("Bob.Jones")).thenReturn(Optional.of(t1));
-            when(trainerDao.findByUsername("Carol.Lee")).thenReturn(Optional.of(t2));
-            when(traineeDao.updateTrainers(eq("Alice.Smith"), anyList())).thenReturn(sampleTrainee);
+            when(trainerRepository.findByUsername("Bob.Jones")).thenReturn(Optional.of(t1));
+            when(trainerRepository.findByUsername("Carol.Lee")).thenReturn(Optional.of(t2));
+            when(traineeRepository.updateTrainers(eq("Alice.Smith"), anyList())).thenReturn(sampleTrainee);
 
             assertNotNull(service.updateTraineeTrainers("Alice.Smith",
                     List.of("Bob.Jones", "Carol.Lee")));
-            verify(traineeDao).updateTrainers(eq("Alice.Smith"),
+            verify(traineeRepository).updateTrainers(eq("Alice.Smith"),
                     argThat(list -> list.size() == 2));
         }
 
         @Test
         @DisplayName("unknown trainer username throws EntityNotFoundException")
         void unknownTrainer_throws() {
-            when(trainerDao.findByUsername("ghost")).thenReturn(Optional.empty());
+            when(trainerRepository.findByUsername("ghost")).thenReturn(Optional.empty());
             assertThrows(EntityNotFoundException.class, () ->
                     service.updateTraineeTrainers("Alice.Smith", List.of("ghost")));
         }
@@ -366,7 +366,7 @@ class TraineeServiceTest {
         @Test
         @DisplayName("present trainee has its (plain, already-initialized) trainers collection returned untouched")
         void presentTrainee_returnsWithTrainers() {
-            when(traineeDao.findByUsername("Alice.Smith")).thenReturn(Optional.of(sampleTrainee));
+            when(traineeRepository.findByUsername("Alice.Smith")).thenReturn(Optional.of(sampleTrainee));
 
             Optional<Trainee> result = service.selectTraineeProfileByUsername("Alice.Smith");
 
@@ -377,7 +377,7 @@ class TraineeServiceTest {
         @Test
         @DisplayName("unknown username returns empty Optional")
         void unknownUsername_returnsEmpty() {
-            when(traineeDao.findByUsername("ghost")).thenReturn(Optional.empty());
+            when(traineeRepository.findByUsername("ghost")).thenReturn(Optional.empty());
             assertTrue(service.selectTraineeProfileByUsername("ghost").isEmpty());
         }
     }
@@ -389,8 +389,8 @@ class TraineeServiceTest {
         @Test
         @DisplayName("valid update mutates the managed entity's scalar fields and persists")
         void validUpdate_mutatesAndPersists() {
-            when(traineeDao.findByUsername("Alice.Smith")).thenReturn(Optional.of(sampleTrainee));
-            when(traineeDao.update(sampleTrainee)).thenReturn(sampleTrainee);
+            when(traineeRepository.findByUsername("Alice.Smith")).thenReturn(Optional.of(sampleTrainee));
+            when(traineeRepository.update(sampleTrainee)).thenReturn(sampleTrainee);
 
             Trainee result = service.updateTraineeProfile("Alice.Smith", "Alicia", "Smyth",
                     LocalDate.of(1996, 1, 1), "22 New Street", false);
@@ -409,8 +409,8 @@ class TraineeServiceTest {
         @DisplayName("does not replace the trainers collection reference")
         void doesNotReplaceTrainersCollection() {
             Object originalTrainersRef = sampleTrainee.getTrainers();
-            when(traineeDao.findByUsername("Alice.Smith")).thenReturn(Optional.of(sampleTrainee));
-            when(traineeDao.update(sampleTrainee)).thenReturn(sampleTrainee);
+            when(traineeRepository.findByUsername("Alice.Smith")).thenReturn(Optional.of(sampleTrainee));
+            when(traineeRepository.update(sampleTrainee)).thenReturn(sampleTrainee);
 
             service.updateTraineeProfile("Alice.Smith", "Alice", "Smith", null, null, true);
 
@@ -424,13 +424,13 @@ class TraineeServiceTest {
                     .when(usernameService).validateName(eq(""), eq("firstName"));
             assertThrows(IllegalArgumentException.class,
                     () -> service.updateTraineeProfile("Alice.Smith", "", "Smith", null, null, true));
-            verifyNoInteractions(traineeDao);
+            verifyNoInteractions(traineeRepository);
         }
 
         @Test
         @DisplayName("unknown username throws EntityNotFoundException")
         void unknownUsername_throws() {
-            when(traineeDao.findByUsername("ghost")).thenReturn(Optional.empty());
+            when(traineeRepository.findByUsername("ghost")).thenReturn(Optional.empty());
             assertThrows(EntityNotFoundException.class, () ->
                     service.updateTraineeProfile("ghost", "A", "B", null, null, true));
         }

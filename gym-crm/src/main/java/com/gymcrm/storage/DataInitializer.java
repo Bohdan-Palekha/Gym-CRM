@@ -1,61 +1,47 @@
 package com.gymcrm.storage;
 
 import com.gymcrm.model.TrainingType;
+import com.gymcrm.repository.TrainingTypeRepository;
 import jakarta.annotation.PostConstruct;
-import org.hibernate.Session;
-import org.hibernate.SessionFactory;
-import org.hibernate.Transaction;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Component;
 
-//data initializer for training type
-//rows that already exist are skipped
-//raw Hibernate session is used PostConstruct fires before the transaction proxy is active
+//seeds the TrainingType reference rows, one per TrainingTypeName constant
+//the Java enum is the source of truth (adding a constant adds a row), which is why this is code and not a Flyway migration
+//idempotent: rows that already exist are skipped
+//each repository call runs in its own short transaction, so this is safe in @PostConstruct
+//(the schema is ready by then: Flyway/ddl run before the EntityManagerFactory the repository depends on)
 @Component
 public class DataInitializer {
 
     private static final Logger log = LoggerFactory.getLogger(DataInitializer.class);
 
-    private final SessionFactory sessionFactory;
+    private final TrainingTypeRepository trainingTypeRepository;
 
-    @Autowired
-    public DataInitializer(SessionFactory sessionFactory) {
-        this.sessionFactory = sessionFactory;
+    public DataInitializer(TrainingTypeRepository trainingTypeRepository) {
+        this.trainingTypeRepository = trainingTypeRepository;
     }
 
     @PostConstruct
     public void seedTrainingTypes() {
         log.info("DataInitializer: seeding TrainingType reference data...");
-        Transaction tx = null;
-        try (Session session = sessionFactory.openSession()) {
-            tx = session.beginTransaction();
-
-            for (TrainingType.TrainingTypeName name : TrainingType.TrainingTypeName.values()) {
-                Long count = session
-                        .createQuery(
-                            "SELECT COUNT(t) FROM TrainingType t WHERE t.trainingTypeName = :name",
-                            Long.class)
-                        .setParameter("name", name)
-                        .uniqueResult();
-
-                if (count == 0) {
-                    TrainingType tt = new TrainingType();
-                    tt.setTrainingTypeName(name);
-                    session.persist(tt);
-                    log.debug("Inserted TrainingType: {}", name);
-                } else {
-                    log.debug("TrainingType already exists, skipping: {}", name);
-                }
+        for (TrainingType.TrainingTypeName name : TrainingType.TrainingTypeName.values()) {
+            if (trainingTypeRepository.existsByTrainingTypeName(name)) {
+                log.debug("TrainingType already exists, skipping: {}", name);
+                continue;
             }
-
-            tx.commit();
-            log.info("DataInitializer: TrainingType seeding complete");
-        } catch (Exception e) {
-            if (tx != null) tx.rollback();
-            log.error("DataInitializer: failed to seed TrainingType data", e);
-            throw new RuntimeException("DataInitializer failed", e);
+            try {
+                TrainingType type = new TrainingType();
+                type.setTrainingTypeName(name);
+                trainingTypeRepository.save(type);
+                log.debug("Inserted TrainingType: {}", name);
+            } catch (DataIntegrityViolationException alreadyInserted) {
+                //another instance starting at the same moment won the race: the unique constraint did its job
+                log.debug("TrainingType {} was inserted concurrently, skipping", name);
+            }
         }
+        log.info("DataInitializer: TrainingType seeding complete");
     }
 }

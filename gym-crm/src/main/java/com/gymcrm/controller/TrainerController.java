@@ -13,6 +13,8 @@ import com.gymcrm.exception.EntityNotFoundException;
 import com.gymcrm.model.Trainer;
 import com.gymcrm.security.JwtService;
 import com.gymcrm.service.TrainerService;
+import com.gymcrm.security.PublicEndpoint;
+import com.gymcrm.security.TrainerSelf;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -58,6 +60,7 @@ public class TrainerController {
             content = @Content(schema = @Schema(implementation = RegistrationResponse.class)))
     @ApiResponse(responseCode = "400", description = "Validation failed",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @PublicEndpoint
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
     @Sensitive
     public ResponseEntity<EntityModel<RegistrationResponse>> register(@Valid @RequestBody TrainerRegistrationRequest request) {
@@ -75,6 +78,7 @@ public class TrainerController {
     @ApiResponse(responseCode = "404", description = "No trainer with that username",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     @SecurityRequirement(name = "bearerAuth")
+    @TrainerSelf
     @GetMapping(value = "/{username}", produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<EntityModel<TrainerProfileResponse>> getProfile(
             @Parameter(description = "Trainer username", required = true) @PathVariable String username) {
@@ -92,6 +96,7 @@ public class TrainerController {
     @ApiResponse(responseCode = "404", description = "No trainer with that username",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     @SecurityRequirement(name = "bearerAuth")
+    @TrainerSelf
     @PutMapping(value = "/{username}", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<EntityModel<TrainerProfileUpdateResponse>> updateProfile(
             @Parameter(description = "Trainer username", required = true) @PathVariable String username,
@@ -112,6 +117,7 @@ public class TrainerController {
     @ApiResponse(responseCode = "409", description = "Trainer is already in the requested active state",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     @SecurityRequirement(name = "bearerAuth")
+    @TrainerSelf
     @PatchMapping(value = "/{username}/status", consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<Void> setActive(
             @Parameter(description = "Trainer username", required = true) @PathVariable String username,
@@ -126,6 +132,7 @@ public class TrainerController {
     @ApiResponse(responseCode = "404", description = "No trainer with that username",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     @SecurityRequirement(name = "bearerAuth")
+    @TrainerSelf
     @GetMapping(value = "/{username}/trainings", produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<CollectionModel<TrainerTrainingResponse>> getTrainings(
             @Parameter(description = "Trainer username", required = true) @PathVariable String username,

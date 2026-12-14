@@ -7,6 +7,7 @@ import com.gymcrm.dto.response.ErrorResponse;
 import com.gymcrm.dto.response.LoginResponse;
 import com.gymcrm.security.JwtService;
 import com.gymcrm.service.AuthenticationService;
+import com.gymcrm.security.PublicEndpoint;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -17,6 +18,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
@@ -52,6 +54,7 @@ public class AuthController {
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     @ApiResponse(responseCode = "403", description = "Account is deactivated",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @PublicEndpoint
     @PostMapping("/login")
     @Sensitive
     public ResponseEntity<LoginResponse> login(@Valid @RequestBody LoginRequest request) {
@@ -70,6 +73,7 @@ public class AuthController {
                     + "the request before it would ever reach this controller.")
     @ApiResponse(responseCode = "200", description = "Logged out (also 200 if no/an already-invalid token was sent)")
     @SecurityRequirement(name = "bearerAuth")
+    @PreAuthorize("isAuthenticated()")
     @PostMapping("/logout")
     public ResponseEntity<Void> logoutDocumentationOnly() {
         throw new IllegalStateException(
@@ -86,6 +90,7 @@ public class AuthController {
     @ApiResponse(responseCode = "401", description = "Invalid old password",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     @SecurityRequirement(name = "bearerAuth")
+    @PreAuthorize("isAuthenticated()")
     @PutMapping("/change-password")
     @Sensitive
     public ResponseEntity<Void> changePassword(

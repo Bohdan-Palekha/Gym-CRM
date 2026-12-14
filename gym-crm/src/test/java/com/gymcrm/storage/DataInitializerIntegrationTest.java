@@ -1,56 +1,56 @@
 package com.gymcrm.storage;
 
-import com.gymcrm.TestHibernateConfig;
 import com.gymcrm.model.TrainingType;
-import org.hibernate.SessionFactory;
+import com.gymcrm.repository.TrainingTypeRepository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
+import org.springframework.context.annotation.Import;
 
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
-@SpringJUnitConfig(TestHibernateConfig.class)
-@Transactional
+@DataJpaTest
+@Import(DataInitializer.class)
 @DisplayName("DataInitializer integration")
 class DataInitializerIntegrationTest {
 
-    @Autowired private SessionFactory sessionFactory;
+    @Autowired
+    private TrainingTypeRepository trainingTypeRepository;
+    @Autowired
+    private DataInitializer dataInitializer;
 
     @Test
     @DisplayName("all five TrainingTypeName values are seeded on startup")
     void allTrainingTypesSeeded() {
-        List<TrainingType> all = sessionFactory.getCurrentSession()
-                .createQuery("FROM TrainingType", TrainingType.class)
-                .list();
-
-        Set<TrainingType.TrainingTypeName> seeded = all.stream()
+        Set<TrainingType.TrainingTypeName> seeded = trainingTypeRepository.findAll().stream()
                 .map(TrainingType::getTrainingTypeName)
                 .collect(Collectors.toSet());
-
         assertEquals(Set.of(TrainingType.TrainingTypeName.values()), seeded);
     }
 
     @Test
     @DisplayName("each TrainingType row has a non-null generated id")
     void eachRowHasGeneratedId() {
-        List<TrainingType> all = sessionFactory.getCurrentSession()
-                .createQuery("FROM TrainingType", TrainingType.class)
-                .list();
-        assertTrue(all.stream().allMatch(t -> t.getId() != null));
+        assertTrue(trainingTypeRepository.findAll().stream().allMatch(t -> t.getId() != null));
     }
 
     @Test
     @DisplayName("no duplicate rows exist per TrainingTypeName (idempotent seeding)")
     void noDuplicates() {
-        List<TrainingType> all = sessionFactory.getCurrentSession()
-                .createQuery("FROM TrainingType", TrainingType.class)
-                .list();
+        List<TrainingType> all = trainingTypeRepository.findAll();
         assertEquals(TrainingType.TrainingTypeName.values().length, all.size());
+    }
+
+    @Test
+    @DisplayName("seeding again (second instance, restart) inserts nothing")
+    void seedingTwice_isIdempotent() {
+        dataInitializer.seedTrainingTypes();
+        assertEquals(TrainingType.TrainingTypeName.values().length, trainingTypeRepository.count());
     }
 }

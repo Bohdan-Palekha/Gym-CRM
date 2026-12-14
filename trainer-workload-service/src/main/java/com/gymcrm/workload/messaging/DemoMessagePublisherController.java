@@ -1,6 +1,9 @@
 package com.gymcrm.workload.messaging;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.ExampleObject;
+import tools.jackson.databind.JsonNode;
 import jakarta.jms.JMSException;
 import jakarta.jms.Message;
 import lombok.extern.slf4j.Slf4j;
@@ -41,6 +44,25 @@ public class DemoMessagePublisherController {
         this.destination = destination;
     }
 
+    @Operation(
+            summary = "Publish a hand-crafted message to the workload queue (DLQ demo)",
+            description = "The body is sent AS IS, so it must be a complete TrainerWorkloadRequest or the consumer rejects it: "
+                    + "the field is named `isActive` (not `active`), and a missing or null `isActive`, `trainingDuration`, "
+                    + "`trainingDate` or `actionType` fails conversion and ends in the dead-letter queue. That is what this endpoint "
+                    + "is for, but a typo here looks exactly like a bug in the consumer. Add an `eventId` (a UUID) to make "
+                    + "re-sending the same message idempotent; without one every send is applied.",
+            requestBody = @io.swagger.v3.oas.annotations.parameters.RequestBody(content = @Content(
+                    mediaType = MediaType.APPLICATION_JSON_VALUE,
+                    examples = @ExampleObject(name = "valid message", value = """
+                            {
+                              "trainerUsername": "john.smith",
+                              "trainerFirstName": "John",
+                              "trainerLastName": "Smith",
+                              "isActive": true,
+                              "trainingDate": "2026-03-01",
+                              "trainingDuration": 60,
+                              "actionType": "ADD"
+                            }"""))))
     @PostMapping(value = "/publish-raw-message", consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<Void> publishRawMessage(
             @RequestBody JsonNode body,

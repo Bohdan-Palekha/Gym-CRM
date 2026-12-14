@@ -1,17 +1,14 @@
 package com.gymcrm.service;
 
-import com.gymcrm.TestHibernateConfig;
 import com.gymcrm.facade.GymCrmFacade;
 import com.gymcrm.model.Trainee;
 import com.gymcrm.model.Trainer;
 import com.gymcrm.model.TrainingType;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.annotation.DirtiesContext;
-import org.springframework.test.context.ContextConfiguration;
-import org.springframework.test.context.junit.jupiter.SpringExtension;
+import org.springframework.boot.test.context.SpringBootTest;
 
 import java.util.*;
 import java.util.concurrent.CountDownLatch;
@@ -21,8 +18,7 @@ import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-@ExtendWith(SpringExtension.class)
-@ContextConfiguration(classes = TestHibernateConfig.class)
+@SpringBootTest(properties = "spring.datasource.url=jdbc:h2:mem:gymcrm_concurrency_it;DB_CLOSE_DELAY=-1;MODE=MySQL")
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
 @DisplayName("Username reservation — concurrency integration tests")
 class TraineeServiceConcurrencyTest {

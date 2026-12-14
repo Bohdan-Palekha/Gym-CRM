@@ -30,6 +30,11 @@ public class TransactionLoggingFilter extends OncePerRequestFilter {
     public static final String TRANSACTION_ID_MDC_KEY = "transactionId";
     public static final String TRANSACTION_ID_HEADER = "X-Transaction-Id";
     private static final int MAX_LOGGED_BODY_CHARS = 2000;
+    //Spring Framework 7 removed the unbounded ContentCachingRequestWrapper constructor: the cache limit is mandatory.
+    //Worst case of UTF-8 is 4 bytes per character, so this always covers the MAX_LOGGED_BODY_CHARS that get logged.
+    //The limit only bounds what is COPIED for logging: the application still reads the complete request body,
+    //and a huge upload can no longer be buffered whole in memory just to be logged
+    private static final int REQUEST_CACHE_LIMIT_BYTES = MAX_LOGGED_BODY_CHARS * 4;
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
@@ -40,7 +45,7 @@ public class TransactionLoggingFilter extends OncePerRequestFilter {
         MDC.put(TRANSACTION_ID_MDC_KEY, transactionId);
         response.setHeader(TRANSACTION_ID_HEADER, transactionId);
 
-        ContentCachingRequestWrapper wrappedRequest = new ContentCachingRequestWrapper(request);
+        ContentCachingRequestWrapper wrappedRequest = new ContentCachingRequestWrapper(request, REQUEST_CACHE_LIMIT_BYTES);
         ContentCachingResponseWrapper wrappedResponse = new ContentCachingResponseWrapper(response);
 
         log.info("--> {} {}", request.getMethod(), request.getRequestURI());

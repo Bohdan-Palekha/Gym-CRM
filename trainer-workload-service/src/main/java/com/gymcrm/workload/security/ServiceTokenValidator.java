@@ -45,9 +45,11 @@ public class ServiceTokenValidator {
                 return Optional.empty();
             }
 
+            //audience check is mandatory: a token minted for another internal service (same shared secret)
+            //must not be accepted here, and neither must one that names no audience at all
             String targetService = claims.get(TARGET_SERVICE_CLAIM, String.class);
-            if (targetService != null && !targetService.equals(expectedTargetService)) {
-                log.debug("Rejected service token: targeted at '{}', not this service", targetService);
+            if (!expectedTargetService.equals(targetService)) {
+                log.debug("Rejected service token: audience '{}' is not this service", targetService);
                 return Optional.empty();
             }
 

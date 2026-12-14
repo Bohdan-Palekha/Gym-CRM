@@ -45,10 +45,10 @@ class ServiceTokenValidatorTest {
     }
 
     @Test
-    @DisplayName("a token missing the targetService claim is still accepted (lenient by design)")
-    void missingTargetClaim_isAccepted() {
+    @DisplayName("a token missing the targetService claim is rejected (the audience check is mandatory)")
+    void missingTargetClaim_isRejected() {
         String token = token("INTERNAL_SERVICE", null, 60_000, "gym-crm-service");
-        assertTrue(validator.validate(token).isPresent());
+        assertTrue(validator.validate(token).isEmpty());
     }
 
     @Test

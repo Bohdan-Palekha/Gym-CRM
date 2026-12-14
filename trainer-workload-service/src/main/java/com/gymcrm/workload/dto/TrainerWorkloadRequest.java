@@ -7,6 +7,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 
 import java.time.LocalDate;
+import java.util.UUID;
 
 @Schema(description = "A single training session's effect on a trainer's monthly workload")
 public record TrainerWorkloadRequest(
@@ -37,6 +38,17 @@ public record TrainerWorkloadRequest(
 
         @Schema(description = "Whether this training was added or cancelled", example = "ADD")
         @NotNull(message = "actionType must not be null")
-        ActionType actionType
+        ActionType actionType,
+        @Schema(description = "Identifies one business event across broker redeliveries; a repeated id is applied only once. "
+                + "Absent on messages from producers that predate the outbox (those cannot be de-duplicated)",
+                example = "3f6c1d1e-8a54-4a0e-9c64-5b0d4b8a7e21")
+        UUID eventId
 ) {
+    //shape without an event id (pre-outbox producers, the demo publisher): applied without de-duplication
+    public TrainerWorkloadRequest(String trainerUsername, String trainerFirstName, String trainerLastName,
+                                  boolean isActive, LocalDate trainingDate, int trainingDuration,
+                                  ActionType actionType) {
+        this(trainerUsername, trainerFirstName, trainerLastName, isActive, trainingDate, trainingDuration,
+                actionType, null);
+    }
 }

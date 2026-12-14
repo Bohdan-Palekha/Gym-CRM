@@ -59,7 +59,7 @@ services:
         PORT: "8080"
     environment:
       <<: *app-env
-      # `dev` profile reads these; hbm2ddl=update creates the schema on first start
+      # `dev` profile reads these; Flyway creates the schema (db/migration) on first start
       DB_URL: "jdbc:mysql://mysql-db:3306/${MYSQL_DATABASE:-gymcrm_dev}?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true"
       DB_USERNAME: "${MYSQL_USER:-gymcrm_dev}"
       DB_PASSWORD: "${MYSQL_PASSWORD:-gymcrm_dev}"
@@ -103,11 +103,7 @@ services:
     healthcheck:
       # authenticated on purpose: during first start the entrypoint runs a temporary unauthenticated
       # mongod, and this only succeeds once the root user exists
-      test:
-        - CMD-SHELL
-        - >-
-          mongosh --quiet -u "$$MONGO_INITDB_ROOT_USERNAME" -p "$$MONGO_INITDB_ROOT_PASSWORD"
-          --authenticationDatabase admin --eval "db.adminCommand('ping')" > /dev/null
+      test: ["CMD-SHELL", "mongosh --quiet -u \"$$MONGO_INITDB_ROOT_USERNAME\" -p \"$$MONGO_INITDB_ROOT_PASSWORD\" --authenticationDatabase admin --eval \"db.adminCommand('ping')\" > /dev/null"]
       interval: 10s
       timeout: 5s
       retries: 10

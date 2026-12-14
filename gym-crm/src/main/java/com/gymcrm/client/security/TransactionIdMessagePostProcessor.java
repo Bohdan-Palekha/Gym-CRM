@@ -6,7 +6,7 @@ import jakarta.jms.Message;
 import org.slf4j.MDC;
 import org.springframework.jms.core.MessagePostProcessor;
 
-//JMS counterpart of the removed TransactionIdPropagationInterceptor
+//propagates the X-Transaction-Id correlation id on every outgoing JMS message
 //JMS message property replaces the X-Transaction-Id HTTP header
 //transactionId ties log lines in both services to one operation
 public class TransactionIdMessagePostProcessor implements MessagePostProcessor {

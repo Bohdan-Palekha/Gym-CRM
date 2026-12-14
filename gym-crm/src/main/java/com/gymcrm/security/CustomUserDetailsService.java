@@ -1,6 +1,6 @@
 package com.gymcrm.security;
 
-import com.gymcrm.dao.UserDao;
+import com.gymcrm.repository.UserRepository;
 import com.gymcrm.model.User;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -19,13 +19,13 @@ import org.springframework.transaction.annotation.Transactional;
 @Slf4j
 public class CustomUserDetailsService implements UserDetailsService {
 
-    private final UserDao userDao;
+    private final UserRepository userRepository;
     private final LoginAttemptService loginAttemptService;
 
     @Override
     @Transactional(readOnly = true)
     public UserDetails loadUserByUsername(String username) throws UsernameNotFoundException {
-        User user = userDao.findByUsername(username)
+        User user = userRepository.findByUsername(username)
                 .orElseThrow(() -> new UsernameNotFoundException("User not found: " + username));
         boolean accountNonLocked = !loginAttemptService.isBlocked(username);
         if (!accountNonLocked) {

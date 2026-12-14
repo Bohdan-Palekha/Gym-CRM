@@ -1,13 +1,13 @@
 # Gym CRM — microservices
 
-Spring Boot 3.2 microservices (Java 17 bytecode, built and run on JDK 21) for a gym CRM:
+Spring Boot 4.1 microservices (Java 21) for a gym CRM:
 
 ```mermaid
 flowchart LR
     client([Client]) -->|REST + user JWT| gym[gym-crm :8080]
     client -->|REST + service JWT| tws[trainer-workload-service :8082]
-    gym -->|JPA| mysql[(MySQL)]
-    gym -->|JMS workload events| mq[[ActiveMQ :61616]]
+    gym -->|Spring Data JPA + Flyway| mysql[(MySQL)]
+    gym -->|outbox relay: JMS workload events| mq[[ActiveMQ :61616]]
     mq -->|JMS listener| tws
     tws -->|Spring Data| mongo[(MongoDB)]
     gym -.->|registers| eureka[discovery-server :8761]
@@ -24,6 +24,19 @@ flowchart LR
 | `mysql-db` | `mysql:8.4` | 3306 | `gymcrm_dev` database |
 
 The three Maven projects are independent (no parent pom); each builds and tests on its own.
+
+**How the services stay consistent.** gym-crm never sends a workload event straight from the request: it writes it to an
+`outbox_event` table in the *same database transaction* as the training change, and a relay publishes the committed rows
+to ActiveMQ (at-least-once, oldest first; the first failure stops the batch so an ADD is never overtaken by its DELETE).
+A broker outage therefore only delays delivery (watch the `gym_outbox_pending` metric); it can no longer lose an update.
+Every message carries an `eventId` and the trainer's username as the JMS message group: ActiveMQ hands one trainer's
+messages to a single consumer in order, and trainer-workload-service applies each `eventId` only once, so a redelivery
+cannot count a training twice.
+
+The message is `TrainerWorkloadRequest`, a copy of the record lives in each service and `TrainerWorkloadRequestWireFormatTest`
+(same JSON literal in both) pins it. Hand-written messages must follow it exactly: `isActive` (not `active`) is required, and a
+missing or null `isActive`/`trainingDuration` is rejected and ends in the dead-letter queue (Jackson 3 no longer turns a missing
+primitive into `false`). The demo endpoint's Swagger page has a valid sample.
 
 ## Quick start (Docker)
 
@@ -67,18 +80,25 @@ The variables it feeds are the ones the services already read from their propert
 |---|---|---|
 | `SPRING_PROFILES_ACTIVE` (Compose: `APP_PROFILE`, default `dev`) | gym-crm, trainer-workload | Spring profile, see below |
 | `EUREKA_URL` | gym-crm, trainer-workload | Eureka endpoint |
-| `INTERNAL_JWT_SECRET` | gym-crm, trainer-workload | Shared inter-service signing secret (≥ 32 chars, must match) |
+| `INTERNAL_JWT_SECRET` | gym-crm, trainer-workload | Shared inter-service signing secret (≥ 32 chars, must match). Required in `stg`/`prod`; startup fails on a missing, short or demo value |
 | `JWT_SECRET` | gym-crm | User-facing JWT signing key (≥ 32 chars) |
+| `ACTUATOR_USERNAME`, `ACTUATOR_PASSWORD` | gym-crm | HTTP basic account for `/actuator/metrics` and `/actuator/prometheus` (`health`/`info` stay anonymous). Empty password = those endpoints stay closed |
 | `DB_URL`, `DB_USERNAME`, `DB_PASSWORD` | gym-crm | MySQL connection (`dev`/`stg`/`prod`) |
 | `ACTIVEMQ_BROKER_URL`, `ACTIVEMQ_USER`, `ACTIVEMQ_PASSWORD` | gym-crm, trainer-workload | Broker connection |
 | `MONGODB_URI` | trainer-workload | MongoDB connection string |
 | `SERVER_PORT` | all | HTTP port (set by the image) |
 
-**Profiles.** `local` (the default outside Docker): H2 in memory, localhost broker/Mongo, for IDE work.
-`dev` (the Compose default): MySQL with `hbm2ddl=update` (schema is created on first start), debug logging,
-and the demo publisher endpoint in trainer-workload. `stg`/`prod`: connection settings must be supplied,
-gym-crm uses `hbm2ddl=validate` (**the schema must already exist** — the project has no migration tool),
-and Swagger is off in `prod`. Set `APP_PROFILE` to try them.
+**Profiles.** `local` (the default outside Docker): H2 in memory, hibernate generates the schema, localhost
+broker/Mongo, for IDE work. `dev` (the Compose default): MySQL, debug logging, and the demo publisher endpoint in
+trainer-workload. `stg`/`prod`: connection settings and secrets must be supplied, and Swagger is off in `prod`.
+Set `APP_PROFILE` to try them. The Docker image itself defaults to `prod`, so a container started without an explicit
+profile fails closed instead of running with demo keys.
+
+**Database schema.** In `dev`/`stg`/`prod` gym-crm applies the versioned SQL migrations in
+`gym-crm/src/main/resources/db/migration` with Flyway on startup, and hibernate only *validates* the result
+(`ddl-auto=validate`). Schema changes are new `V<n>__description.sql` files; never edit an applied one. An existing
+database created by the former `hbm2ddl` setup is adopted as the V1 baseline (`baseline-on-migrate`).
+`MySqlMigrationIntegrationTest` applies the migrations to a real MySQL via Testcontainers (needs Docker; skipped otherwise).
 
 ## Develop without containerizing the apps
 

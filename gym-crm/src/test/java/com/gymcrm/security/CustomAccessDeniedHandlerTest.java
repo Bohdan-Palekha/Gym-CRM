@@ -1,7 +1,6 @@
 package com.gymcrm.security;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import tools.jackson.databind.json.JsonMapper;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.junit.jupiter.api.BeforeEach;
@@ -34,7 +33,7 @@ class CustomAccessDeniedHandlerTest {
 
     @BeforeEach
     void setUp() throws Exception {
-        ObjectMapper objectMapper = new ObjectMapper().registerModule(new JavaTimeModule());
+        JsonMapper objectMapper = JsonMapper.builder().build(); //java.time support is built into Jackson 3
         handler = new CustomAccessDeniedHandler(objectMapper);
 
         responseBody = new StringWriter();

@@ -1,6 +1,6 @@
 package com.gymcrm.service;
 
-import com.gymcrm.dao.TrainingTypeDao;
+import com.gymcrm.repository.TrainingTypeRepository;
 import com.gymcrm.model.TrainingType;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -18,14 +18,14 @@ import static org.mockito.Mockito.when;
 class TrainingTypeServiceTest {
 
     @Mock
-    private TrainingTypeDao trainingTypeDao;
+    private TrainingTypeRepository trainingTypeRepository;
 
     private TrainingTypeService trainingTypeService;
 
     @BeforeEach
     void setUp() {
         trainingTypeService = new TrainingTypeService();
-        trainingTypeService.setTrainingTypeDao(trainingTypeDao);
+        trainingTypeService.setTrainingTypeRepository(trainingTypeRepository);
     }
 
     @Test
@@ -34,7 +34,7 @@ class TrainingTypeServiceTest {
         List<TrainingType> types = List.of(
                 new TrainingType(1L, TrainingType.TrainingTypeName.FITNESS),
                 new TrainingType(2L, TrainingType.TrainingTypeName.YOGA));
-        when(trainingTypeDao.findAll()).thenReturn(types);
+        when(trainingTypeRepository.findAll()).thenReturn(types);
 
         List<TrainingType> result = trainingTypeService.selectAllTrainingTypes();
 

@@ -1,7 +1,7 @@
 package com.gymcrm.service;
 
 import com.gymcrm.annotation.Sensitive;
-import com.gymcrm.dao.UserDao;
+import com.gymcrm.repository.UserRepository;
 import com.gymcrm.exception.EntityNotFoundException;
 import com.gymcrm.metrics.GymMetrics;
 import com.gymcrm.model.Trainee;
@@ -21,14 +21,14 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class AuthenticationService {
 
-    private UserDao userDao;
+    private UserRepository userRepository;
     private UsernameService usernameService;
     private GymMetrics gymMetrics;
     private PasswordEncoder passwordEncoder;
 
     @Autowired
-    public void setUserDao(UserDao d) {
-        this.userDao = d;
+    public void setUserRepository(UserRepository d) {
+        this.userRepository = d;
     }
 
     @Autowired
@@ -59,12 +59,12 @@ public class AuthenticationService {
         usernameService.validateName(newPassword, "newPassword");
         User user = checkCredentials(username, oldPassword);
         user.setPassword(passwordEncoder.encode(newPassword));
-        userDao.update(user);
+        userRepository.update(user);
         log.info("Password changed for username={}", username);
     }
 
     private User checkCredentials(String username, String password) {
-        User user = userDao.findByUsername(username).orElseThrow(() -> {
+        User user = userRepository.findByUsername(username).orElseThrow(() -> {
             gymMetrics.recordUnknownUserAuthFailure();
             return new EntityNotFoundException("User not found: " + username);
         });

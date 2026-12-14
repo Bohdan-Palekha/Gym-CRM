@@ -1,7 +1,6 @@
 package com.gymcrm.client.config;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import tools.jackson.databind.json.JsonMapper;
 import com.gymcrm.client.dto.ActionType;
 import com.gymcrm.client.dto.TrainerWorkloadRequest;
 import jakarta.jms.JMSException;
@@ -13,7 +12,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.jms.connection.CachingConnectionFactory;
-import org.springframework.jms.support.converter.MappingJackson2MessageConverter;
+import org.springframework.jms.support.converter.JacksonJsonMessageConverter;
 
 import java.time.LocalDate;
 
@@ -68,8 +67,8 @@ class JmsConfigTest {
     @Test
     @DisplayName("message converter writes JSON as a TextMessage, with a synthetic (non-FQCN) type-id property")
     void messageConverter_producesPlainJsonTextWithSyntheticTypeId() throws JMSException {
-        ObjectMapper objectMapper = new ObjectMapper().registerModule(new JavaTimeModule());
-        MappingJackson2MessageConverter converter = config.jacksonJmsMessageConverter(objectMapper);
+        JsonMapper objectMapper = JsonMapper.builder().build(); //java.time support is built into Jackson 3
+        JacksonJsonMessageConverter converter = config.jacksonJmsMessageConverter(objectMapper);
         Session session = mock(Session.class);
         TextMessage textMessage = mock(TextMessage.class);
         when(session.createTextMessage(anyString())).thenReturn(textMessage);
@@ -90,8 +89,8 @@ class JmsConfigTest {
             + "vm:// broker, so a real round trip belongs in the @SpringBootTest integration tests instead, "
             + "against a real tcp:// broker - see MESSAGING_MIGRATION.md 6.2.")
     void messageConverter_roundTripsSendAndReceive() throws JMSException {
-        ObjectMapper objectMapper = new ObjectMapper().registerModule(new JavaTimeModule());
-        MappingJackson2MessageConverter converter = config.jacksonJmsMessageConverter(objectMapper);
+        JsonMapper objectMapper = JsonMapper.builder().build(); //java.time support is built into Jackson 3
+        JacksonJsonMessageConverter converter = config.jacksonJmsMessageConverter(objectMapper);
         TrainerWorkloadRequest request = new TrainerWorkloadRequest(
                 "john.smith", "John", "Smith", true, LocalDate.of(2026, 3, 1), 60, ActionType.ADD);
         Session session = mock(Session.class);

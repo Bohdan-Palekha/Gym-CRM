@@ -1,6 +1,6 @@
 package com.gymcrm.workload.security;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.gymcrm.workload.dto.ErrorResponse;
 import com.gymcrm.workload.logging.TransactionLoggingFilter;
 import jakarta.servlet.http.HttpServletRequest;

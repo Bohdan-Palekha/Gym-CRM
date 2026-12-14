@@ -1,0 +1,128 @@
+### =====================================================================================
+### Gym CRM — trainer-workload-service NoSQL module live demo script
+### For the VS Code "REST Client" extension (humao.rest-client):
+### https://marketplace.visualstudio.com/items?itemName=humao.rest-client
+###
+### What changed this module: trainer-workload-service's workload store moved from an
+### in-memory map to MongoDB. The read/write REST+JMS contract is unchanged, so this script
+### skips straight to trainer-workload-service and publishes events itself via its demo-only
+### publisher endpoint (@Profile local/dev) instead of registering a trainer/trainee and
+### creating trainings through gym-crm first — for that full, realistic flow see
+### messaging-demo-script.http from the previous module; both hit the same data underneath.
+###
+### Prerequisite: MongoDB running (`docker run -d -p 27017:27017 --name mongo mongo:7` if you
+### don't already have one) and trainer-workload-service up with an active/dev profile so
+### /_demo is registered. `mongosh` handy for section 9. No chaining needed below — everything
+### uses one fixed demo username, so requests can be run in order without capturing responses.
+### =====================================================================================
+
+@workloadBase = http://localhost:8082
+@trainerUsername = nosql.demo.trainer
+### same demo-only token as messaging-demo-script.http (INTERNAL_JWT_SECRET, target
+### trainer-workload-service) — works both as this request's own Authorization header and,
+### below, as the token attached to the JMS message itself
+@demoServiceToken = eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJneW0tY3JtLXNlcnZpY2UiLCJzY29wZSI6IklOVEVSTkFMX1NFUlZJQ0UiLCJ0YXJnZXRTZXJ2aWNlIjoidHJhaW5lci13b3JrbG9hZC1zZXJ2aWNlIiwiaWF0IjoxNzg2NTY2NDM3LCJleHAiOjE4MTgxMDI0MzcsImp0aSI6ImRlbW8tdG9rZW4tZml4ZWQtMDAwMSJ9.qIdHlR7ZnsJRYYGmHA2ngjvX1WfU1u6Sfl0S6PAe_JU
+
+### 1. Task 3.b — no document yet for this trainer: ADD creates one, Year/Month taken from
+### trainingDate, duration seeded from trainingDuration.
+POST {{workloadBase}}/api/trainer-workloads/_demo/publish-raw-message
+Authorization: Bearer {{demoServiceToken}}
+X-Simulated-Auth-Token: {{demoServiceToken}}
+Content-Type: application/json
+
+{
+  "trainerUsername": "{{trainerUsername}}",
+  "trainerFirstName": "Nora",
+  "trainerLastName": "Query",
+  "isActive": true,
+  "trainingDate": "2026-08-12",
+  "trainingDuration": 60,
+  "actionType": "ADD"
+}
+
+
+### 2. Confirm it landed in Mongo.
+GET {{workloadBase}}/api/trainer-workloads/{{trainerUsername}}/years/2026/months/8
+Authorization: Bearer {{demoServiceToken}}
+Accept: application/json
+
+### Expect trainingSummaryDuration: 60.
+
+
+### 3. Task 3.c/d — document exists now: find the August entry, add to it (60 + 30).
+POST {{workloadBase}}/api/trainer-workloads/_demo/publish-raw-message
+Authorization: Bearer {{demoServiceToken}}
+X-Simulated-Auth-Token: {{demoServiceToken}}
+Content-Type: application/json
+
+{
+  "trainerUsername": "{{trainerUsername}}",
+  "trainerFirstName": "Nora",
+  "trainerLastName": "Query",
+  "isActive": true,
+  "trainingDate": "2026-08-20",
+  "trainingDuration": 30,
+  "actionType": "ADD"
+}
+
+### Re-run request 2 — expect 90.
+
+
+### 4. DELETE subtracts (90 - 40 = 50), same document, same formula, negative delta.
+POST {{workloadBase}}/api/trainer-workloads/_demo/publish-raw-message
+Authorization: Bearer {{demoServiceToken}}
+X-Simulated-Auth-Token: {{demoServiceToken}}
+Content-Type: application/json
+
+{
+  "trainerUsername": "{{trainerUsername}}",
+  "trainerFirstName": "Nora",
+  "trainerLastName": "Query",
+  "isActive": true,
+  "trainingDate": "2026-08-12",
+  "trainingDuration": 40,
+  "actionType": "DELETE"
+}
+
+### Re-run request 2 — expect 50.
+
+
+### 5. Full Years -> Months history (task 1's schema) for this trainer, not just one month.
+GET {{workloadBase}}/api/trainer-workloads/{{trainerUsername}}
+Authorization: Bearer {{demoServiceToken}}
+Accept: application/json
+
+### Expect years: [{ year: 2026, months: [{ month: 8, trainingSummaryDuration: 50 }] }].
+
+
+### 6. No token — proves the read side's security is unaffected by the storage swap.
+GET {{workloadBase}}/api/trainer-workloads/{{trainerUsername}}/years/2026/months/8
+Accept: application/json
+
+### Expect 401.
+
+
+### 7. A trainer with no document at all.
+GET {{workloadBase}}/api/trainer-workloads/nobody.{{trainerUsername}}/years/2026/months/8
+Authorization: Bearer {{demoServiceToken}}
+Accept: application/json
+
+### Expect 404 (TrainerWorkloadNotFoundException), not a 200 with zeros.
+
+
+### 8. Blank trainerUsername — still caught by request validation before it ever reaches
+### Mongo, same as before the storage swap; ends up on trainer-workload.updates.dlq.
+POST {{workloadBase}}/api/trainer-workloads/_demo/publish-raw-message
+Authorization: Bearer {{demoServiceToken}}
+X-Simulated-Auth-Token: {{demoServiceToken}}
+Content-Type: application/json
+
+{
+  "trainerUsername": "",
+  "trainerFirstName": "Nora",
+  "trainerLastName": "Query",
+  "isActive": true,
+  "trainingDate": "2026-08-12",
+  "trainingDuration": 15,
+  "actionType": "ADD"
+}

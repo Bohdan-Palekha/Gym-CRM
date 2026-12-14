@@ -35,6 +35,7 @@ public class TrainerWorkloadServiceImpl implements TrainerWorkloadService {
     @Override
     public void applyWorkloadChange(TrainerWorkloadRequest request) {
         String username = request.trainerUsername();
+        String eventId = request.eventId() == null ? null : request.eventId().toString();
         int year = request.trainingDate().getYear();
         int month = request.trainingDate().getMonthValue();
 
@@ -54,9 +55,16 @@ public class TrainerWorkloadServiceImpl implements TrainerWorkloadService {
             boolean isNewTrainerRecord = existing.isEmpty();
             TrainerWorkloadDocument current = existing.orElseGet(() -> TrainerWorkloadDocument.blank(username));
 
+            //the broker delivers at least once (redelivery after a lost ack, relay re-publish after a crash):
+            //an event that was already applied must not be added or subtracted a second time
+            if (current.hasProcessed(eventId)) {
+                log.info("Ignored duplicate delivery of event {} ({} for trainer={})", eventId, request.actionType(), username);
+                return;
+            }
             TrainerWorkloadDocument updated = current
                     .withIdentity(request.trainerFirstName(), request.trainerLastName(), request.isActive())
-                    .withAdjustedDuration(year, month, deltaMinutes);
+                    .withAdjustedDuration(year, month, deltaMinutes)
+                    .withProcessedEvent(eventId);
 
             try {
                 repository.save(updated);

@@ -265,4 +265,94 @@ class TrainerWorkloadServiceImplTest {
             assertThrows(TrainerWorkloadNotFoundException.class, () -> service.getFullSummary("ghost"));
         }
     }
+
+    @Nested
+    @DisplayName("exactly-once application (the broker delivers at least once)")
+    class ExactlyOnce {
+
+        private static final java.util.UUID EVENT_ID = java.util.UUID.fromString("11111111-2222-3333-4444-555555555555");
+
+        private TrainerWorkloadRequest add(java.util.UUID eventId) {
+            return new TrainerWorkloadRequest("bob.trainer", "Bob", "Jones", true,
+                    LocalDate.of(2026, 8, 15), 60, ActionType.ADD, eventId);
+        }
+
+        @Test
+        @DisplayName("first delivery is applied and its id is remembered in the same save")
+        void firstDelivery_isApplied_andRemembered() {
+            when(repository.findByUsername("bob.trainer")).thenReturn(Optional.empty());
+            ArgumentCaptor<TrainerWorkloadDocument> captor = ArgumentCaptor.forClass(TrainerWorkloadDocument.class);
+            when(repository.save(captor.capture())).thenAnswer(invocation -> invocation.getArgument(0));
+
+            service.applyWorkloadChange(add(EVENT_ID));
+
+            TrainerWorkloadDocument saved = captor.getValue();
+            assertEquals(60, saved.trainingSummaryDurationFor(2026, 8));
+            assertTrue(saved.hasProcessed(EVENT_ID.toString()));
+        }
+
+        @Test
+        @DisplayName("a redelivery of an already applied event changes nothing and writes nothing")
+        void redelivery_isIgnored() {
+            TrainerWorkloadDocument alreadyApplied = TrainerWorkloadDocument.blank("bob.trainer")
+                    .withIdentity("Bob", "Jones", true)
+                    .withAdjustedDuration(2026, 8, 60)
+                    .withProcessedEvent(EVENT_ID.toString());
+            when(repository.findByUsername("bob.trainer")).thenReturn(Optional.of(alreadyApplied));
+
+            service.applyWorkloadChange(add(EVENT_ID));
+
+            verify(repository, never()).save(any());
+        }
+
+        @Test
+        @DisplayName("a redelivered DELETE does not subtract the minutes twice")
+        void redeliveredDelete_doesNotSubtractTwice() {
+            java.util.UUID deleteId = java.util.UUID.randomUUID();
+            TrainerWorkloadDocument afterFirstDelete = TrainerWorkloadDocument.blank("bob.trainer")
+                    .withIdentity("Bob", "Jones", true)
+                    .withAdjustedDuration(2026, 8, 120)
+                    .withAdjustedDuration(2026, 8, -60)
+                    .withProcessedEvent(deleteId.toString());
+            when(repository.findByUsername("bob.trainer")).thenReturn(Optional.of(afterFirstDelete));
+
+            service.applyWorkloadChange(new TrainerWorkloadRequest("bob.trainer", "Bob", "Jones", true,
+                    LocalDate.of(2026, 8, 15), 60, ActionType.DELETE, deleteId));
+
+            verify(repository, never()).save(any());
+            assertEquals(60, afterFirstDelete.trainingSummaryDurationFor(2026, 8));
+        }
+
+        @Test
+        @DisplayName("a different event id for the same training data is a new event and is applied")
+        void differentEventId_isApplied() {
+            TrainerWorkloadDocument existing = TrainerWorkloadDocument.blank("bob.trainer")
+                    .withIdentity("Bob", "Jones", true)
+                    .withAdjustedDuration(2026, 8, 60)
+                    .withProcessedEvent(EVENT_ID.toString());
+            when(repository.findByUsername("bob.trainer")).thenReturn(Optional.of(existing));
+            ArgumentCaptor<TrainerWorkloadDocument> captor = ArgumentCaptor.forClass(TrainerWorkloadDocument.class);
+            when(repository.save(captor.capture())).thenAnswer(invocation -> invocation.getArgument(0));
+
+            service.applyWorkloadChange(add(java.util.UUID.randomUUID()));
+
+            assertEquals(120, captor.getValue().trainingSummaryDurationFor(2026, 8));
+        }
+
+        @Test
+        @DisplayName("an event without an id (older producer) is always applied: it cannot be de-duplicated")
+        void eventWithoutId_isAlwaysApplied() {
+            TrainerWorkloadDocument existing = TrainerWorkloadDocument.blank("bob.trainer")
+                    .withIdentity("Bob", "Jones", true)
+                    .withAdjustedDuration(2026, 8, 60);
+            when(repository.findByUsername("bob.trainer")).thenReturn(Optional.of(existing));
+            ArgumentCaptor<TrainerWorkloadDocument> captor = ArgumentCaptor.forClass(TrainerWorkloadDocument.class);
+            when(repository.save(captor.capture())).thenAnswer(invocation -> invocation.getArgument(0));
+
+            service.applyWorkloadChange(add(null));
+
+            assertEquals(120, captor.getValue().trainingSummaryDurationFor(2026, 8));
+            assertTrue(captor.getValue().processedEventIds().isEmpty());
+        }
+    }
 }

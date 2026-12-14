@@ -1,9 +1,9 @@
 package com.gymcrm.service;
 
 import com.gymcrm.client.event.TrainingsRemovedEvent;
-import com.gymcrm.dao.TraineeDao;
-import com.gymcrm.dao.TrainerDao;
-import com.gymcrm.dao.TrainingDao;
+import com.gymcrm.repository.TraineeRepository;
+import com.gymcrm.repository.TrainerRepository;
+import com.gymcrm.repository.TrainingRepository;
 import com.gymcrm.exception.EntityNotFoundException;
 import com.gymcrm.model.Trainee;
 import com.gymcrm.model.Trainer;
@@ -29,27 +29,27 @@ import java.util.Optional;
 @Service
 public class TraineeService {
 
-    private TraineeDao traineeDao;
-    private TrainerDao trainerDao;
-    private TrainingDao trainingDao;
+    private TraineeRepository traineeRepository;
+    private TrainerRepository trainerRepository;
+    private TrainingRepository trainingRepository;
     private PasswordGenerator passwordGenerator;
     private UsernameService usernameService;
     private GymMetrics gymMetrics;
     private ApplicationEventPublisher eventPublisher;
 
     @Autowired
-    public void setTraineeDao(TraineeDao d) {
-        this.traineeDao = d;
+    public void setTraineeRepository(TraineeRepository d) {
+        this.traineeRepository = d;
     }
 
     @Autowired
-    public void setTrainerDao(TrainerDao d) {
-        this.trainerDao = d;
+    public void setTrainerRepository(TrainerRepository d) {
+        this.trainerRepository = d;
     }
 
     @Autowired
-    public void setTrainingDao(TrainingDao d) {
-        this.trainingDao = d;
+    public void setTrainingRepository(TrainingRepository d) {
+        this.trainingRepository = d;
     }
 
     @Autowired
@@ -68,7 +68,8 @@ public class TraineeService {
     }
 
     //microservices task 4
-    //TrainingRemovedEvent is picked up (AFTER_COMMIT, async) by client.TrainerWorkloadEventListener
+    //TrainingsRemovedEvent is recorded as outbox rows by outbox.OutboxRecorder inside THIS transaction, then published by
+    //outbox.OutboxRelay
     //thus cascade delete training are reported to workload service.
     @Autowired
     public void setEventPublisher(ApplicationEventPublisher eventPublisher) {
@@ -102,7 +103,7 @@ public class TraineeService {
         trainee.setDateOfBirth(dateOfBirth);
         trainee.setAddress(address);
 
-        Trainee saved = traineeDao.save(trainee);
+        Trainee saved = traineeRepository.save(trainee);
         saved.setRawPassword(rawPassword);
         log.info("Created trainee username={}", saved.getUsername());
         gymMetrics.incrementTraineeRegistrations();
@@ -112,17 +113,17 @@ public class TraineeService {
     //task6
     @Transactional(readOnly = true)
     public Optional<Trainee> selectTraineeByUsername(String username) {
-        return traineeDao.findByUsername(username);
+        return traineeRepository.findByUsername(username);
     }
 
     @Transactional(readOnly = true)
     public Optional<Trainee> selectTrainee(Long id) {
-        return traineeDao.findById(id);
+        return traineeRepository.findById(id);
     }
 
     @Transactional(readOnly = true)
     public List<Trainee> selectAllTrainees() {
-        return traineeDao.findAll();
+        return traineeRepository.findAll();
     }
 
     //REST task 5 same lookup as selectTraineeByUsername, but also eager initialization
@@ -131,7 +132,7 @@ public class TraineeService {
     //(collection is in memory, not not-yet-loaded proxy)
     @Transactional(readOnly = true)
     public Optional<Trainee> selectTraineeProfileByUsername(String username) {
-        Optional<Trainee> found = traineeDao.findByUsername(username);
+        Optional<Trainee> found = traineeRepository.findByUsername(username);
         found.ifPresent(t -> Hibernate.initialize(t.getTrainers()));
         return found;
     }
@@ -139,10 +140,10 @@ public class TraineeService {
     //task10
     @Transactional
     public Trainee updateTrainee(Trainee trainee) {
-        traineeDao.findById(trainee.getId()).orElseThrow(() ->
+        traineeRepository.findById(trainee.getId()).orElseThrow(() ->
                 new EntityNotFoundException(
                         "Cannot update — trainee not found: id=" + trainee.getId()));
-        Trainee updated = traineeDao.update(trainee);
+        Trainee updated = traineeRepository.update(trainee);
         log.info("Updated trainee id={}", updated.getId());
         return updated;
     }
@@ -156,7 +157,7 @@ public class TraineeService {
         usernameService.validateName(firstName, "firstName");
         usernameService.validateName(lastName, "lastName");
         //fetch the existing entity directly from the Database
-        Trainee t = traineeDao.findByUsername(username).orElseThrow(() ->
+        Trainee t = traineeRepository.findByUsername(username).orElseThrow(() ->
                 new EntityNotFoundException("Trainee not found: " + username));
         //only change this fields
         t.setFirstName(firstName);
@@ -164,7 +165,7 @@ public class TraineeService {
         t.setDateOfBirth(dateOfBirth);
         t.setAddress(address);
         t.setActive(isActive);
-        Trainee updated = traineeDao.update(t);
+        Trainee updated = traineeRepository.update(t);
         Hibernate.initialize(updated.getTrainers());
         log.info("Updated trainee profile username={}", username);
         return updated;
@@ -173,10 +174,10 @@ public class TraineeService {
     //task11
     @Transactional
     public Trainee activateDeactivate(String username, boolean isActive) {
-        Trainee t = traineeDao.findByUsername(username).orElseThrow(() ->
+        Trainee t = traineeRepository.findByUsername(username).orElseThrow(() ->
                 new EntityNotFoundException("Trainee not found: " + username));
         UserActivationRule.apply(t, isActive);
-        Trainee updated = traineeDao.update(t);
+        Trainee updated = traineeRepository.update(t);
         log.info("Trainee username={} isActive set to {}", username, isActive);
         return updated;
     }
@@ -185,8 +186,8 @@ public class TraineeService {
     //all training are collected for workload service before deletion
     @Transactional
     public void deleteTrainee(Long id) {
-        List<Training> trainings = trainingDao.findByTraineeId(id);
-        traineeDao.deleteById(id);
+        List<Training> trainings = trainingRepository.findByTraineeId(id);
+        traineeRepository.deleteById(id);
         if (!trainings.isEmpty()) {
             eventPublisher.publishEvent(new TrainingsRemovedEvent(this, trainings));
         }
@@ -195,8 +196,8 @@ public class TraineeService {
 
     @Transactional
     public void deleteTraineeByUsername(String username) {
-        List<Training> trainings = trainingDao.findByTraineeCriteria(username, null, null, null, null);
-        traineeDao.deleteByUsername(username);
+        List<Training> trainings = trainingRepository.findByTraineeCriteria(username, null, null, null, null);
+        traineeRepository.deleteByUsername(username);
         if (!trainings.isEmpty()) {
             eventPublisher.publishEvent(new TrainingsRemovedEvent(this, trainings));
         }
@@ -209,14 +210,14 @@ public class TraineeService {
                                               LocalDate from, LocalDate to,
                                               String trainerName,
                                               TrainingType.TrainingTypeName trainingType) {
-        return trainingDao.findByTraineeCriteria(username, from, to, trainerName, trainingType);
+        return trainingRepository.findByTraineeCriteria(username, from, to, trainerName, trainingType);
     }
 
     //task15
 
     @Transactional(readOnly = true)
     public List<Trainer> getNotAssignedActiveTrainers(String traineeUsername) {
-        return trainerDao.findActiveNotAssignedToTrainee(traineeUsername);
+        return trainerRepository.findActiveNotAssignedToTrainee(traineeUsername);
     }
 
     //task18
@@ -224,10 +225,10 @@ public class TraineeService {
     @Transactional
     public Trainee updateTraineeTrainers(String traineeUsername, List<String> trainerUsernames) {
         List<Trainer> trainers = trainerUsernames.stream()
-                .map(u -> trainerDao.findByUsername(u).orElseThrow(() ->
+                .map(u -> trainerRepository.findByUsername(u).orElseThrow(() ->
                         new EntityNotFoundException("Trainer not found: username=" + u)))
                 .toList();
-        Trainee updated = traineeDao.updateTrainers(traineeUsername, trainers);
+        Trainee updated = traineeRepository.updateTrainers(traineeUsername, trainers);
         log.info("Updated trainer list for trainee username={}: {} trainer(s)",
                 traineeUsername, trainers.size());
         return updated;

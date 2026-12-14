@@ -1,6 +1,5 @@
 package com.gymcrm.client.config;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.gymcrm.client.dto.TrainerWorkloadRequest;
 import org.apache.activemq.ActiveMQConnectionFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -8,9 +7,10 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Primary;
 import org.springframework.jms.connection.CachingConnectionFactory;
-import org.springframework.jms.support.converter.MappingJackson2MessageConverter;
+import org.springframework.jms.support.converter.JacksonJsonMessageConverter;
 import org.springframework.jms.support.converter.MessageType;
 import org.springframework.util.StringUtils;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -57,11 +57,12 @@ public class JmsConfig {
     //spring's converter uses it on incoming messages to look up the type id
     //even if receiving @JmsListener method's parameter type is already known
     //null doesn't disable lookup, thus lookup will throw (ActiveMQMessage rejects a null property name),
-    //uses boot's shared ObjectMapper, LocalDate serialize like rest api
+    //uses boot's shared Jackson 3 JsonMapper, LocalDate serialize like rest api
+    //the type id allow-list below is also the protection against deserialization gadgets: the converter derives the
+    //target class from broker-supplied message metadata, so only mapped ids can ever be instantiated
     @Bean
-    public MappingJackson2MessageConverter jacksonJmsMessageConverter(ObjectMapper objectMapper) {
-        MappingJackson2MessageConverter converter = new MappingJackson2MessageConverter();
-        converter.setObjectMapper(objectMapper);
+    public JacksonJsonMessageConverter jacksonJmsMessageConverter(JsonMapper jsonMapper) {
+        JacksonJsonMessageConverter converter = new JacksonJsonMessageConverter(jsonMapper);
         converter.setTargetType(MessageType.TEXT);
         converter.setTypeIdPropertyName("payloadType");
         Map<String, Class<?>> typeIdMappings = new HashMap<>();

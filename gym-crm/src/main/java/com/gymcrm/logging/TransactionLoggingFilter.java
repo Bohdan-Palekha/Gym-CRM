@@ -36,11 +36,18 @@ public class TransactionLoggingFilter extends OncePerRequestFilter {
     //same unchanged transactionId is forwarded to trainer-workload-service as a JMS message property
     public static final String TRANSACTION_ID_HEADER = "X-Transaction-Id";
     private static final int MAX_LOGGED_BODY_CHARS = 2000;
+    //Spring Framework 7 removed the unbounded ContentCachingRequestWrapper constructor: the cache limit is mandatory.
+    //Worst case of UTF-8 is 4 bytes per character, so this always covers the MAX_LOGGED_BODY_CHARS that get logged.
+    //The limit only bounds what is COPIED for logging: the application still reads the complete request body,
+    //and a huge upload can no longer be buffered whole in memory just to be logged
+    private static final int REQUEST_CACHE_LIMIT_BYTES = MAX_LOGGED_BODY_CHARS * 4;
 
     //redaction of sensitive fields in json at HTTP
+    //the closing quote is optional (|$): the logged body is cut at a size limit, and a secret that is cut in the
+    //middle has no closing quote, so it would otherwise be logged half in clear
     //addition to existing sensitive AOP masking at service layer
     private static final Pattern SENSITIVE_FIELD_PATTERN = Pattern.compile(
-            "(?i)(\"(?:password|oldPassword|newPassword|token)\"\\s*:\\s*\")[^\"]*(\")");
+            "(?i)(\"(?:password|oldPassword|newPassword|token)\"\\s*:\\s*\")[^\"]*(\"|$)");
 
 
     //creds are now in json body, but guards exist for a future or misuse
@@ -56,7 +63,7 @@ public class TransactionLoggingFilter extends OncePerRequestFilter {
         MDC.put(TRANSACTION_ID_MDC_KEY, transactionId);
         response.setHeader(TRANSACTION_ID_HEADER, transactionId);
 
-        ContentCachingRequestWrapper wrappedRequest = new ContentCachingRequestWrapper(request);
+        ContentCachingRequestWrapper wrappedRequest = new ContentCachingRequestWrapper(request, REQUEST_CACHE_LIMIT_BYTES);
         ContentCachingResponseWrapper wrappedResponse = new ContentCachingResponseWrapper(response);
 
         String query = request.getQueryString();

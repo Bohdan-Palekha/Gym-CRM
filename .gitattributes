@@ -1,7 +1,33 @@
-/mvnw text eol=lf
-*.cmd text eol=crlf
-* text=auto
+# Java source files
+*.java text eol=crlf
+*.kt text eol=crlf
 
-# Containers and CI run on Linux: keep these LF even on Windows checkouts
+# Spring Boot configuration
+*.properties text eol=crlf
+*.yml text eol=crlf
+*.yaml text eol=crlf
+*.xml text eol=crlf
+*.json text eol=crlf
+
+# Build files
+*.gradle text eol=crlf
+*.kts text eol=crlf
+
+# Other project text files
+*.sql text eol=crlf
+*.md text eol=crlf
+*.txt text eol=crlf
+*.html text eol=crlf
+*.css text eol=crlf
+*.js text eol=crlf
+*.ts text eol=crlf
+
+# Windows scripts
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Linux shell scripts must use LF
 *.sh text eol=lf
-Dockerfile text eol=lf
+*.bash text eol=lf
+/gradlew text eol=lf
+/mvnw text eol=lf

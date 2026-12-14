@@ -1,6 +1,6 @@
 package com.gymcrm.security;
 
-import com.gymcrm.dao.UserDao;
+import com.gymcrm.repository.UserRepository;
 import com.gymcrm.metrics.GymMetrics;
 import com.gymcrm.model.Trainee;
 import com.gymcrm.model.Trainer;
@@ -27,7 +27,7 @@ public class AuthenticationEventListener {
 
     private final LoginAttemptService loginAttemptService;
     private final GymMetrics gymMetrics;
-    private final UserDao userDao;
+    private final UserRepository userRepository;
 
     @EventListener
     public void onSuccess(AuthenticationSuccessEvent event) {
@@ -44,7 +44,7 @@ public class AuthenticationEventListener {
     public void onBadCredentials(AuthenticationFailureBadCredentialsEvent event) {
         String username = event.getAuthentication().getName();
         loginAttemptService.loginFailed(username);
-        userDao.findByUsername(username)
+        userRepository.findByUsername(username)
                 .ifPresentOrElse(this::recordFailureMetric, gymMetrics::recordUnknownUserAuthFailure);
         log.warn("Login failed (bad credentials): username={}", username);
     }

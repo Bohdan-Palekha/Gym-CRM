@@ -38,7 +38,9 @@ RUN mvn -B -ntp -DskipTests package \
 FROM ${RUNTIME_IMAGE} AS layers
 WORKDIR /layers
 COPY --from=package /build/app.jar ./
-RUN java -Djarmode=layertools -jar app.jar extract
+# `tools` is the supported jar mode (`layertools` is deprecated); the extracted application jar is a thin jar that
+# references the lib/ jars of the dependency layers, so the container starts it with a plain `java -jar`
+RUN java -Djarmode=tools -jar app.jar extract --layers --destination extracted
 
 # ---- 4. runtime --------------------------------------------------------------------------------
 # Tag is pinned in the ARG default above; hadolint cannot resolve ARGs.
@@ -62,16 +64,19 @@ RUN apt-get update \
 WORKDIR /app
 
 # least -> most frequently changing, so a code-only change only rewrites the last layer
-COPY --from=layers --chown=app:app /layers/dependencies/ ./
-COPY --from=layers --chown=app:app /layers/spring-boot-loader/ ./
-COPY --from=layers --chown=app:app /layers/snapshot-dependencies/ ./
-COPY --from=layers --chown=app:app /layers/application/ ./
+COPY --from=layers --chown=app:app /layers/extracted/dependencies/ ./
+COPY --from=layers --chown=app:app /layers/extracted/snapshot-dependencies/ ./
+COPY --from=layers --chown=app:app /layers/extracted/application/ ./
 
 USER app
 # SERVER_PORT is picked up by every service (explicit ${SERVER_PORT:..} placeholder, or Spring's
 # relaxed binding for gym-crm, which sets no server.port). JAVA_TOOL_OPTIONS needs no shell, so
 # the exec-form ENTRYPOINT keeps java as PID 1 and SIGTERM reaches Spring's shutdown hooks.
+# SPRING_PROFILES_ACTIVE defaults to `prod` so that an image started WITHOUT an explicit profile fails closed:
+# prod has no fallback for DB credentials or JWT secrets, whereas the application's own default profile (`local`)
+# carries known demo keys. docker-compose.yml always sets the profile explicitly.
 ENV SERVER_PORT=${PORT} \
+    SPRING_PROFILES_ACTIVE=prod \
     JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=75.0 -XX:+ExitOnOutOfMemoryError"
 EXPOSE ${PORT}
 
@@ -79,4 +84,4 @@ EXPOSE ${PORT}
 HEALTHCHECK --interval=15s --timeout=5s --start-period=90s --retries=5 \
   CMD curl -fsS "http://localhost:${SERVER_PORT}/actuator/health" > /dev/null || exit 1
 
-ENTRYPOINT ["java", "org.springframework.boot.loader.launch.JarLauncher"]
+ENTRYPOINT ["java", "-jar", "app.jar"]

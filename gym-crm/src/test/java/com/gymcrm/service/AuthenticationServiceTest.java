@@ -1,6 +1,6 @@
 package com.gymcrm.service;
 
-import com.gymcrm.dao.UserDao;
+import com.gymcrm.repository.UserRepository;
 import com.gymcrm.exception.EntityNotFoundException;
 import com.gymcrm.metrics.GymMetrics;
 import com.gymcrm.model.Trainee;
@@ -25,7 +25,7 @@ import static org.mockito.Mockito.*;
 class AuthenticationServiceTest {
 
     @Mock
-    private UserDao userDao;
+    private UserRepository userRepository;
     @Mock
     private UsernameService usernameService;
     @Mock
@@ -40,7 +40,7 @@ class AuthenticationServiceTest {
     @BeforeEach
     void setUp() {
         service = new AuthenticationService();
-        service.setUserDao(userDao);
+        service.setUserRepository(userRepository);
         service.setUsernameService(usernameService);
         service.setGymMetrics(gymMetrics);
         service.setPasswordEncoder(passwordEncoder);
@@ -63,7 +63,7 @@ class AuthenticationServiceTest {
         @Test
         @DisplayName("correct trainee credentials pass silently and record a trainee success")
         void correctTraineeCredentials_passes() {
-            when(userDao.findByUsername("Alice.Smith")).thenReturn(Optional.of(sampleTrainee));
+            when(userRepository.findByUsername("Alice.Smith")).thenReturn(Optional.of(sampleTrainee));
 
             assertDoesNotThrow(() -> service.authenticate("Alice.Smith", "secretPass1"));
 
@@ -74,7 +74,7 @@ class AuthenticationServiceTest {
         @Test
         @DisplayName("correct trainer credentials pass silently and record a trainer success")
         void correctTrainerCredentials_passes() {
-            when(userDao.findByUsername("Bob.Jones")).thenReturn(Optional.of(sampleTrainer));
+            when(userRepository.findByUsername("Bob.Jones")).thenReturn(Optional.of(sampleTrainer));
 
             assertDoesNotThrow(() -> service.authenticate("Bob.Jones", "trainerPass1"));
 
@@ -85,7 +85,7 @@ class AuthenticationServiceTest {
         @Test
         @DisplayName("wrong password throws SecurityException and records a role-tagged failure")
         void wrongPassword_throwsAndRecordsFailure() {
-            when(userDao.findByUsername("Alice.Smith")).thenReturn(Optional.of(sampleTrainee));
+            when(userRepository.findByUsername("Alice.Smith")).thenReturn(Optional.of(sampleTrainee));
 
             assertThrows(SecurityException.class,
                     () -> service.authenticate("Alice.Smith", "wrongPass"));
@@ -97,7 +97,7 @@ class AuthenticationServiceTest {
         @Test
         @DisplayName("unknown username throws EntityNotFoundException and records a role-agnostic failure")
         void unknownUsername_throwsAndRecordsUnknownFailure() {
-            when(userDao.findByUsername("ghost")).thenReturn(Optional.empty());
+            when(userRepository.findByUsername("ghost")).thenReturn(Optional.empty());
 
             assertThrows(EntityNotFoundException.class,
                     () -> service.authenticate("ghost", "any"));
@@ -115,47 +115,47 @@ class AuthenticationServiceTest {
         @Test
         @DisplayName("security task 4 — valid old password persists a *hashed* new password, never plaintext")
         void validOldPassword_traineeBacked_updatesWithHash() {
-            when(userDao.findByUsername("Alice.Smith")).thenReturn(Optional.of(sampleTrainee));
+            when(userRepository.findByUsername("Alice.Smith")).thenReturn(Optional.of(sampleTrainee));
 
             service.changePassword("Alice.Smith", "secretPass1", "newPass999");
 
             assertNotEquals("newPass999", sampleTrainee.getPassword(), "password must not be stored as plaintext");
             assertTrue(passwordEncoder.matches("newPass999", sampleTrainee.getPassword()));
-            verify(userDao).update(sampleTrainee);
+            verify(userRepository).update(sampleTrainee);
             verify(usernameService).validateName("newPass999", "newPassword");
         }
 
         @Test
-        @DisplayName("valid old password updates and persists a trainer-backed User via UserDao")
+        @DisplayName("valid old password updates and persists a trainer-backed User via UserRepository")
         void validOldPassword_trainerBacked_updatesWithHash() {
-            when(userDao.findByUsername("Bob.Jones")).thenReturn(Optional.of(sampleTrainer));
+            when(userRepository.findByUsername("Bob.Jones")).thenReturn(Optional.of(sampleTrainer));
 
             service.changePassword("Bob.Jones", "trainerPass1", "newTrainerPass");
 
             assertTrue(passwordEncoder.matches("newTrainerPass", sampleTrainer.getPassword()));
-            verify(userDao).update(sampleTrainer);
+            verify(userRepository).update(sampleTrainer);
         }
 
         @Test
         @DisplayName("wrong old password throws and does not persist")
         void wrongOldPassword_doesNotPersist() {
-            when(userDao.findByUsername("Alice.Smith")).thenReturn(Optional.of(sampleTrainee));
+            when(userRepository.findByUsername("Alice.Smith")).thenReturn(Optional.of(sampleTrainee));
 
             assertThrows(SecurityException.class,
                     () -> service.changePassword("Alice.Smith", "badOld", "newPass"));
 
-            verify(userDao, never()).update(any());
+            verify(userRepository, never()).update(any());
         }
 
         @Test
         @DisplayName("unknown username throws and does not persist")
         void unknownUsername_doesNotPersist() {
-            when(userDao.findByUsername("ghost")).thenReturn(Optional.empty());
+            when(userRepository.findByUsername("ghost")).thenReturn(Optional.empty());
 
             assertThrows(EntityNotFoundException.class,
                     () -> service.changePassword("ghost", "any", "newPass"));
 
-            verify(userDao, never()).update(any());
+            verify(userRepository, never()).update(any());
         }
 
         @Test
@@ -167,7 +167,7 @@ class AuthenticationServiceTest {
             assertThrows(IllegalArgumentException.class,
                     () -> service.changePassword("Alice.Smith", "secretPass1", " "));
 
-            verifyNoInteractions(userDao);
+            verifyNoInteractions(userRepository);
         }
     }
 }

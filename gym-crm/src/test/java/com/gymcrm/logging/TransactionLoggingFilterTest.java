@@ -163,4 +163,92 @@ class TransactionLoggingFilterTest {
                     .collect(Collectors.joining("\n"));
         }
     }
+
+    @Nested
+    @DisplayName("request body logging (Spring Framework 7: the request cache limit is mandatory)")
+    class RequestBodyLogging {
+
+        private Logger logbackLogger;
+        private ListAppender<ILoggingEvent> appender;
+
+        @BeforeEach
+        void attachAppender() {
+            logbackLogger = (Logger) LoggerFactory.getLogger(TransactionLoggingFilter.class);
+            appender = new ListAppender<>();
+            appender.start();
+            logbackLogger.addAppender(appender);
+        }
+
+        @AfterEach
+        void detachAppender() {
+            logbackLogger.detachAppender(appender);
+        }
+
+        private MockHttpServletRequest postWithBody(String body) {
+            MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/trainees");
+            request.setContentType("application/json");
+            request.setContent(body.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            return request;
+        }
+
+        private String formattedMessages() {
+            return appender.list.stream().map(ILoggingEvent::getFormattedMessage).collect(Collectors.joining("\n"));
+        }
+
+        @Test
+        @DisplayName("the cache limit only bounds what is logged: the application still reads the whole body")
+        void applicationStillReadsTheCompleteBody() throws Exception {
+            String hugeBody = "{\"firstName\":\"" + "x".repeat(50_000) + "\"}";
+            MockHttpServletRequest request = postWithBody(hugeBody);
+            MockHttpServletResponse response = new MockHttpServletResponse();
+            AtomicReference<Integer> bytesSeenByTheApplication = new AtomicReference<>();
+
+            filter.doFilter(request, response, (req, res) -> {
+                bytesSeenByTheApplication.set(req.getInputStream().readAllBytes().length);
+                ((HttpServletResponse) res).setStatus(400);
+            });
+
+            assertEquals(hugeBody.length(), bytesSeenByTheApplication.get(),
+                    "the cache limit must not truncate the body the controller receives");
+            String logged = formattedMessages();
+            assertTrue(logged.contains("...(truncated)"), "the logged body is cut");
+            assertTrue(logged.length() < 3_000, "the log line must stay small, was " + logged.length());
+        }
+
+        @Test
+        @DisplayName("a password cut in half by the size limit is still masked, never logged partially")
+        void secretCutByTheSizeLimit_isStillMasked() throws Exception {
+            //2000 characters are logged: the value of "password" starts just before that point and ends after it
+            String padding = "x".repeat(1_980);
+            String body = padding + "\"password\":\"hunter2-extremely-secret\"}";
+            MockHttpServletRequest request = postWithBody(body);
+            MockHttpServletResponse response = new MockHttpServletResponse();
+
+            filter.doFilter(request, response, (req, res) -> {
+                req.getInputStream().readAllBytes();
+                ((HttpServletResponse) res).setStatus(400);
+            });
+
+            String logged = formattedMessages();
+            assertFalse(logged.contains("hunter2"), "part of the secret leaked into the log: " + logged);
+            assertTrue(logged.contains("\"password\":\"***"), "the cut value must be replaced, was: " + logged);
+        }
+
+        @Test
+        @DisplayName("a complete password value in a small body is masked as before")
+        void completeSecret_isMasked() throws Exception {
+            MockHttpServletRequest request = postWithBody("{\"username\":\"a.b\",\"password\":\"hunter2\"}");
+            MockHttpServletResponse response = new MockHttpServletResponse();
+
+            filter.doFilter(request, response, (req, res) -> {
+                req.getInputStream().readAllBytes();
+                ((HttpServletResponse) res).setStatus(400);
+            });
+
+            String logged = formattedMessages();
+            assertFalse(logged.contains("hunter2"));
+            assertTrue(logged.contains("\"username\":\"a.b\""), "non-sensitive fields must not be touched");
+            assertTrue(logged.contains("\"password\":\"***\""));
+        }
+    }
 }

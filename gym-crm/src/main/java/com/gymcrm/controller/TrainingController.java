@@ -3,6 +3,7 @@ package com.gymcrm.controller;
 import com.gymcrm.dto.request.AddTrainingRequest;
 import com.gymcrm.dto.response.ErrorResponse;
 import com.gymcrm.service.TrainingService;
+import com.gymcrm.security.TrainingParticipant;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -36,9 +37,12 @@ public class TrainingController {
     @ApiResponse(responseCode = "200", description = "Training created")
     @ApiResponse(responseCode = "400", description = "Validation failed",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(responseCode = "403", description = "Caller is neither the trainee nor the trainer of this training",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     @ApiResponse(responseCode = "404", description = "Trainee or trainer not found",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     @SecurityRequirement(name = "bearerAuth")
+    @TrainingParticipant
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<Void> addTraining(@Valid @RequestBody AddTrainingRequest request) {
         trainingService.addTraining(

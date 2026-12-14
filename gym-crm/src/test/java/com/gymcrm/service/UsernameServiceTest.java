@@ -1,9 +1,7 @@
 package com.gymcrm.service;
 
+import com.gymcrm.repository.UserRepository;
 import com.gymcrm.util.UsernameGenerator;
-import org.hibernate.Session;
-import org.hibernate.SessionFactory;
-import org.hibernate.query.Query;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -108,20 +106,13 @@ class UsernameServiceTest {
     class SeedRegistryFromDb {
 
         @Mock
-        private SessionFactory sessionFactory;
-        @Mock
-        private Session session;
-        @Mock
-        private Query<String> query;
+        private UserRepository userRepository;
 
         @Test
         @DisplayName("loads existing usernames so subsequent generation avoids them")
-        @SuppressWarnings("unchecked")
         void seeds_thenBlocksCollision() {
-            service.setSessionFactory(sessionFactory);
-            when(sessionFactory.openSession()).thenReturn(session);
-            when(session.createQuery(anyString(), eq(String.class))).thenReturn(query);
-            when(query.list()).thenReturn(List.of("Existing.User"));
+            service.setUserRepository(userRepository);
+            when(userRepository.findAllUsernames()).thenReturn(List.of("Existing.User"));
 
             service.seedRegistryFromDb();
 
@@ -134,16 +125,16 @@ class UsernameServiceTest {
         }
 
         @Test
-        @DisplayName("does not throw when sessionFactory is null (pure unit-test context)")
-        void nullSessionFactory_doesNotThrow() {
+        @DisplayName("does not throw when the repository is null (pure unit-test context)")
+        void nullRepository_doesNotThrow() {
             assertDoesNotThrow(() -> service.seedRegistryFromDb());
         }
 
         @Test
         @DisplayName("does not propagate exceptions from a failing DB query (first-run safety)")
         void dbFailure_doesNotPropagate() {
-            service.setSessionFactory(sessionFactory);
-            when(sessionFactory.openSession()).thenThrow(new RuntimeException("table missing"));
+            service.setUserRepository(userRepository);
+            when(userRepository.findAllUsernames()).thenThrow(new RuntimeException("table missing"));
             assertDoesNotThrow(() -> service.seedRegistryFromDb());
         }
     }

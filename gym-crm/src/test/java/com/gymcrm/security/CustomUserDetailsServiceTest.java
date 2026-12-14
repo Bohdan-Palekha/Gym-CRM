@@ -1,6 +1,6 @@
 package com.gymcrm.security;
 
-import com.gymcrm.dao.UserDao;
+import com.gymcrm.repository.UserRepository;
 import com.gymcrm.model.Trainee;
 import com.gymcrm.model.Trainer;
 import org.junit.jupiter.api.BeforeEach;
@@ -22,7 +22,7 @@ import static org.mockito.Mockito.when;
 class CustomUserDetailsServiceTest {
 
     @Mock
-    private UserDao userDao;
+    private UserRepository userRepository;
     @Mock
     private LoginAttemptService loginAttemptService;
 
@@ -30,7 +30,7 @@ class CustomUserDetailsServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new CustomUserDetailsService(userDao, loginAttemptService);
+        service = new CustomUserDetailsService(userRepository, loginAttemptService);
     }
 
     @Test
@@ -40,7 +40,7 @@ class CustomUserDetailsServiceTest {
         trainee.setUsername("alice.nguyen");
         trainee.setPassword("$2a$hashed");
         trainee.setActive(true);
-        when(userDao.findByUsername("alice.nguyen")).thenReturn(Optional.of(trainee));
+        when(userRepository.findByUsername("alice.nguyen")).thenReturn(Optional.of(trainee));
         when(loginAttemptService.isBlocked("alice.nguyen")).thenReturn(false);
 
         UserDetails result = service.loadUserByUsername("alice.nguyen");
@@ -60,7 +60,7 @@ class CustomUserDetailsServiceTest {
         trainer.setUsername("marcus.lee");
         trainer.setPassword("$2a$hashed");
         trainer.setActive(true);
-        when(userDao.findByUsername("marcus.lee")).thenReturn(Optional.of(trainer));
+        when(userRepository.findByUsername("marcus.lee")).thenReturn(Optional.of(trainer));
         when(loginAttemptService.isBlocked("marcus.lee")).thenReturn(false);
 
         UserDetails result = service.loadUserByUsername("marcus.lee");
@@ -75,7 +75,7 @@ class CustomUserDetailsServiceTest {
         trainee.setUsername("alice.nguyen");
         trainee.setPassword("$2a$hashed");
         trainee.setActive(true);
-        when(userDao.findByUsername("alice.nguyen")).thenReturn(Optional.of(trainee));
+        when(userRepository.findByUsername("alice.nguyen")).thenReturn(Optional.of(trainee));
         when(loginAttemptService.isBlocked("alice.nguyen")).thenReturn(true);
 
         UserDetails result = service.loadUserByUsername("alice.nguyen");
@@ -90,7 +90,7 @@ class CustomUserDetailsServiceTest {
         trainee.setUsername("alice.nguyen");
         trainee.setPassword("$2a$hashed");
         trainee.setActive(false);
-        when(userDao.findByUsername("alice.nguyen")).thenReturn(Optional.of(trainee));
+        when(userRepository.findByUsername("alice.nguyen")).thenReturn(Optional.of(trainee));
         when(loginAttemptService.isBlocked("alice.nguyen")).thenReturn(false);
 
         UserDetails result = service.loadUserByUsername("alice.nguyen");
@@ -101,7 +101,7 @@ class CustomUserDetailsServiceTest {
     @Test
     @DisplayName("unknown username throws UsernameNotFoundException")
     void unknownUsername_throws() {
-        when(userDao.findByUsername("ghost")).thenReturn(Optional.empty());
+        when(userRepository.findByUsername("ghost")).thenReturn(Optional.empty());
 
         assertThrows(UsernameNotFoundException.class, () -> service.loadUserByUsername("ghost"));
     }

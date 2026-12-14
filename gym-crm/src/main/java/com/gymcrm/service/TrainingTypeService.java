@@ -1,6 +1,6 @@
 package com.gymcrm.service;
 
-import com.gymcrm.dao.TrainingTypeDao;
+import com.gymcrm.repository.TrainingTypeRepository;
 import com.gymcrm.model.TrainingType;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -14,15 +14,15 @@ import java.util.List;
 @Service
 public class TrainingTypeService {
 
-    private TrainingTypeDao trainingTypeDao;
+    private TrainingTypeRepository trainingTypeRepository;
 
     @Autowired
-    public void setTrainingTypeDao(TrainingTypeDao d) {
-        this.trainingTypeDao = d;
+    public void setTrainingTypeRepository(TrainingTypeRepository d) {
+        this.trainingTypeRepository = d;
     }
 
     @Transactional(readOnly = true)
     public List<TrainingType> selectAllTrainingTypes() {
-        return trainingTypeDao.findAll();
+        return trainingTypeRepository.findAll();
     }
 }

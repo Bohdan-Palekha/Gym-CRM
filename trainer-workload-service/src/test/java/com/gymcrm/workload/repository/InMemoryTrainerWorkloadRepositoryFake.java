@@ -21,7 +21,7 @@ public class InMemoryTrainerWorkloadRepositoryFake implements TrainerWorkloadRep
     public TrainerWorkloadDocument save(TrainerWorkloadDocument document) {
         TrainerWorkloadDocument persisted =
                 new TrainerWorkloadDocument(document.username(), document.firstName(), document.lastName(),
-                        document.status(), document.years(), 0L);
+                        document.status(), document.years(), 0L, document.processedEventIds());
         documentsByUsername.put(document.username(), persisted);
         return persisted;
     }

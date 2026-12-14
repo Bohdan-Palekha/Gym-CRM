@@ -9,16 +9,22 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.core.userdetails.User;
+import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.crypto.factory.PasswordEncoderFactories;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.provisioning.InMemoryUserDetailsManager;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.security.web.authentication.logout.LogoutHandler;
@@ -35,13 +41,19 @@ import java.util.List;
 //authorizeHttpRequests is the source for which endpoints are public
 //logout is registered through http security .logout() with a custom LogoutHandler
 //CORS is configured, wired in via .cors()
+//authorization is layered:
+//  1. URL level (below): who needs a token at all
+//  2. method level (@EnableMethodSecurity): object-level ownership, see @TraineeSelf/@TrainerSelf/@TrainingParticipant
+//     on the controllers. Without it any valid token could read or modify any other account (OWASP API1, BOLA)
+//  3. actuator has its own chain: only health/info are anonymous, the rest needs the scraper credential
 @Configuration
 @EnableWebSecurity
+@EnableMethodSecurity
 public class SecurityConfig {
 
     private static final String[] PUBLIC_INFRASTRUCTURE_PATHS = {
             "/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs", "/v3/api-docs/**",
-            "/actuator/**", "/error"
+            "/error"
     };
 
     //bcrypt salts every hash
@@ -75,7 +87,44 @@ public class SecurityConfig {
         return source;
     }
 
+    //actuator exposes metrics/prometheus, which leak endpoint names, pool sizes, error rates and user-activity counters:
+    //only liveness-style endpoints are anonymous (container HEALTHCHECK, orchestrator probes).
+    //everything else needs HTTP basic with the scraper account (prometheus supports basic_auth natively).
+    //no password configured = fail closed: nothing but health/info is reachable.
+    //the account lives in a chain-local UserDetailsService, deliberately NOT a bean: the application's own
+    //UserDetailsService (database users) must stay the only one visible to the JWT filter
     @Bean
+    @Order(1)
+    public SecurityFilterChain actuatorSecurityFilterChain(HttpSecurity http,
+                                                           PasswordEncoder passwordEncoder,
+                                                           @Value("${gym.actuator.username:actuator}") String username,
+                                                           @Value("${gym.actuator.password:}") String password) throws Exception {
+        boolean scraperConfigured = !password.isBlank();
+        http
+                .securityMatcher("/actuator/**")
+                .csrf(AbstractHttpConfigurer::disable)
+                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .authorizeHttpRequests(auth -> {
+                    auth.requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/info").permitAll();
+                    if (scraperConfigured) {
+                        auth.anyRequest().hasRole("ACTUATOR");
+                    } else {
+                        auth.anyRequest().denyAll();
+                    }
+                });
+        if (scraperConfigured) {
+            UserDetails scraper = User.withUsername(username)
+                    .password(passwordEncoder.encode(password))
+                    .roles("ACTUATOR")
+                    .build();
+            http.userDetailsService(new InMemoryUserDetailsManager(scraper))
+                    .httpBasic(Customizer.withDefaults());
+        }
+        return http.build();
+    }
+
+    @Bean
+    @Order(2)
     public SecurityFilterChain securityFilterChain(HttpSecurity http,
                                                      CorsConfigurationSource corsConfigurationSource,
                                                      JwtService jwtService,

@@ -1,6 +1,6 @@
 package com.gymcrm.controller;
 
-import com.gymcrm.dao.UserDao;
+import com.gymcrm.repository.UserRepository;
 import com.gymcrm.dto.request.LoginRequest;
 import com.gymcrm.dto.request.TraineeRegistrationRequest;
 import com.gymcrm.dto.request.TrainerRegistrationRequest;
@@ -13,7 +13,8 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
+import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureTestRestTemplate;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
@@ -28,6 +29,7 @@ import static org.junit.jupiter.api.Assertions.*;
 //unlike other controller test this one has  filter chain enabled
 //authentication is required everywhere besides exceptions, salted hashing, login, brute-force
 //lockout, logout, JWT bearer tokens, and CORS
+@AutoConfigureTestRestTemplate
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {
@@ -36,10 +38,6 @@ import static org.junit.jupiter.api.Assertions.*;
                 "spring.datasource.password=",
                 "spring.datasource.driver-class-name=org.h2.Driver",
                 "spring.datasource.hikari.maximum-pool-size=3",
-                "hibernate.dialect=org.hibernate.dialect.H2Dialect",
-                "hibernate.hbm2ddl.auto=create-drop",
-                "hibernate.show_sql=false",
-                "hibernate.format_sql=false"
         })
 @DisplayName("Spring Security integration (security tasks 2-9)")
 class SecurityIntegrationTest {
@@ -51,7 +49,7 @@ class SecurityIntegrationTest {
     private TraineeService traineeService;
 
     @Autowired
-    private UserDao userDao;
+    private UserRepository userRepository;
 
     @Autowired
     private PasswordEncoder passwordEncoder;
@@ -265,7 +263,7 @@ class SecurityIntegrationTest {
         void storedPassword_isHashedNotPlaintext() {
             RegistrationResponse registered = registerTrainee("Hash", "Check");
 
-            String storedPassword = userDao.findByUsername(registered.username()).orElseThrow().getPassword();
+            String storedPassword = userRepository.findByUsername(registered.username()).orElseThrow().getPassword();
 
             assertNotEquals(registered.password(), storedPassword);
             assertTrue(passwordEncoder.matches(registered.password(), storedPassword));

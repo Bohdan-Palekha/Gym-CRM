@@ -185,4 +185,78 @@ class TrainerWorkloadDocumentTest {
             assertTrue(text.contains("years=2"));
         }
     }
+
+    @Nested
+    @DisplayName("processed event ids (the exactly-once memory)")
+    class ProcessedEvents {
+
+        @Test
+        @DisplayName("a blank document remembers nothing, and a null id is never reported as processed")
+        void blank_remembersNothing() {
+            TrainerWorkloadDocument document = TrainerWorkloadDocument.blank("bob.trainer");
+
+            assertTrue(document.processedEventIds().isEmpty());
+            assertFalse(document.hasProcessed("any-id"));
+            assertFalse(document.hasProcessed(null));
+        }
+
+        @Test
+        @DisplayName("withProcessedEvent remembers the id and changes nothing else")
+        void withProcessedEvent_remembersTheId() {
+            TrainerWorkloadDocument before = TrainerWorkloadDocument.blank("bob.trainer")
+                    .withIdentity("Bob", "Jones", true)
+                    .withAdjustedDuration(2026, 8, 60);
+
+            TrainerWorkloadDocument after = before.withProcessedEvent("event-1");
+
+            assertTrue(after.hasProcessed("event-1"));
+            assertFalse(after.hasProcessed("event-2"));
+            assertEquals(before.years(), after.years());
+            assertEquals(before.firstName(), after.firstName());
+            assertTrue(before.processedEventIds().isEmpty(), "the document is immutable");
+        }
+
+        @Test
+        @DisplayName("an event without an id (producer that predates ids) is not tracked")
+        void nullEventId_isNotTracked() {
+            TrainerWorkloadDocument document = TrainerWorkloadDocument.blank("bob.trainer");
+
+            assertTrue(document.withProcessedEvent(null).processedEventIds().isEmpty());
+        }
+
+        @Test
+        @DisplayName("the memory is bounded: only the newest ids are kept")
+        void memoryIsBounded_keepsTheNewest() {
+            TrainerWorkloadDocument document = TrainerWorkloadDocument.blank("bob.trainer");
+            int total = TrainerWorkloadDocument.MAX_REMEMBERED_EVENT_IDS + 10;
+            for (int i = 0; i < total; i++) {
+                document = document.withProcessedEvent("event-" + i);
+            }
+
+            assertEquals(TrainerWorkloadDocument.MAX_REMEMBERED_EVENT_IDS, document.processedEventIds().size());
+            assertFalse(document.hasProcessed("event-0"), "the oldest ids age out");
+            assertTrue(document.hasProcessed("event-" + (total - 1)), "the newest is always remembered");
+        }
+
+        @Test
+        @DisplayName("a document stored before this field existed loads with an empty memory, not null")
+        void legacyDocument_isNormalizedToEmpty() {
+            TrainerWorkloadDocument legacy =
+                    new TrainerWorkloadDocument("bob.trainer", "Bob", "Jones", true, null, 3L, null);
+
+            assertTrue(legacy.processedEventIds().isEmpty());
+            assertFalse(legacy.hasProcessed("event-1"));
+        }
+
+        @Test
+        @DisplayName("updating identity or minutes keeps the memory")
+        void otherOperations_keepTheMemory() {
+            TrainerWorkloadDocument document = TrainerWorkloadDocument.blank("bob.trainer")
+                    .withProcessedEvent("event-1")
+                    .withIdentity("Bob", "Jones", true)
+                    .withAdjustedDuration(2026, 8, 30);
+
+            assertTrue(document.hasProcessed("event-1"));
+        }
+    }
 }

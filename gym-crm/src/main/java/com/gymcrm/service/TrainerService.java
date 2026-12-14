@@ -1,8 +1,8 @@
 package com.gymcrm.service;
 
-import com.gymcrm.dao.TrainerDao;
-import com.gymcrm.dao.TrainingDao;
-import com.gymcrm.dao.TrainingTypeDao;
+import com.gymcrm.repository.TrainerRepository;
+import com.gymcrm.repository.TrainingRepository;
+import com.gymcrm.repository.TrainingTypeRepository;
 import com.gymcrm.exception.EntityNotFoundException;
 import com.gymcrm.model.Trainer;
 import com.gymcrm.model.Training;
@@ -26,26 +26,26 @@ import java.util.Optional;
 @Service
 public class TrainerService {
 
-    private TrainerDao trainerDao;
-    private TrainingDao trainingDao;
-    private TrainingTypeDao trainingTypeDao;
+    private TrainerRepository trainerRepository;
+    private TrainingRepository trainingRepository;
+    private TrainingTypeRepository trainingTypeRepository;
     private PasswordGenerator passwordGenerator;
     private UsernameService usernameService;
     private GymMetrics gymMetrics;
 
     @Autowired
-    public void setTrainerDao(TrainerDao d) {
-        this.trainerDao = d;
+    public void setTrainerRepository(TrainerRepository d) {
+        this.trainerRepository = d;
     }
 
     @Autowired
-    public void setTrainingDao(TrainingDao d) {
-        this.trainingDao = d;
+    public void setTrainingRepository(TrainingRepository d) {
+        this.trainingRepository = d;
     }
 
     @Autowired
-    public void setTrainingTypeDao(TrainingTypeDao d) {
-        this.trainingTypeDao = d;
+    public void setTrainingTypeRepository(TrainingTypeRepository d) {
+        this.trainingTypeRepository = d;
     }
 
     @Autowired
@@ -81,7 +81,7 @@ public class TrainerService {
             throw new IllegalArgumentException("specialization must not be null");
         }
 
-        TrainingType type = trainingTypeDao.findByName(specialization).orElseThrow(() ->
+        TrainingType type = trainingTypeRepository.findByName(specialization).orElseThrow(() ->
                 new EntityNotFoundException("TrainingType not found: " + specialization));
 
         String rawPassword = passwordGenerator.generate();
@@ -94,7 +94,7 @@ public class TrainerService {
         trainer.setActive(true);
         trainer.setSpecialization(type);
 
-        Trainer saved = trainerDao.save(trainer);
+        Trainer saved = trainerRepository.save(trainer);
         saved.setRawPassword(rawPassword);
         log.info("Created trainer username={}", saved.getUsername());
         gymMetrics.incrementTrainerRegistrations();
@@ -105,24 +105,24 @@ public class TrainerService {
 
     @Transactional(readOnly = true)
     public Optional<Trainer> selectTrainerByUsername(String username) {
-        return trainerDao.findByUsername(username);
+        return trainerRepository.findByUsername(username);
     }
 
     @Transactional(readOnly = true)
     public Optional<Trainer> selectTrainer(Long id) {
-        return trainerDao.findById(id);
+        return trainerRepository.findById(id);
     }
 
     @Transactional(readOnly = true)
     public List<Trainer> selectAllTrainers() {
-        return trainerDao.findAll();
+        return trainerRepository.findAll();
     }
 
     //task8
     //same idea as in trainee
     @Transactional(readOnly = true)
     public Optional<Trainer> selectTrainerProfileByUsername(String username) {
-        Optional<Trainer> found = trainerDao.findByUsername(username);
+        Optional<Trainer> found = trainerRepository.findByUsername(username);
         found.ifPresent(t -> Hibernate.initialize(t.getTrainees()));
         return found;
     }
@@ -130,10 +130,10 @@ public class TrainerService {
     //task9
     @Transactional
     public Trainer updateTrainer(Trainer trainer) {
-        trainerDao.findById(trainer.getId()).orElseThrow(() ->
+        trainerRepository.findById(trainer.getId()).orElseThrow(() ->
                 new EntityNotFoundException(
                         "Cannot update — trainer not found: id=" + trainer.getId()));
-        Trainer updated = trainerDao.update(trainer);
+        Trainer updated = trainerRepository.update(trainer);
         log.info("Updated trainer id={}", updated.getId());
         return updated;
     }
@@ -145,12 +145,12 @@ public class TrainerService {
                                          boolean isActive) {
         usernameService.validateName(firstName, "firstName");
         usernameService.validateName(lastName, "lastName");
-        Trainer t = trainerDao.findByUsername(username).orElseThrow(() ->
+        Trainer t = trainerRepository.findByUsername(username).orElseThrow(() ->
                 new EntityNotFoundException("Trainer not found: " + username));
         t.setFirstName(firstName);
         t.setLastName(lastName);
         t.setActive(isActive);
-        Trainer updated = trainerDao.update(t);
+        Trainer updated = trainerRepository.update(t);
         Hibernate.initialize(updated.getTrainees());
         log.info("Updated trainer profile username={}", username);
         return updated;
@@ -160,10 +160,10 @@ public class TrainerService {
 
     @Transactional
     public Trainer activateDeactivate(String username, boolean isActive) {
-        Trainer t = trainerDao.findByUsername(username).orElseThrow(() ->
+        Trainer t = trainerRepository.findByUsername(username).orElseThrow(() ->
                 new EntityNotFoundException("Trainer not found: " + username));
         UserActivationRule.apply(t, isActive);
-        Trainer updated = trainerDao.update(t);
+        Trainer updated = trainerRepository.update(t);
         log.info("Trainer username={} isActive set to {}", username, isActive);
         return updated;
     }
@@ -174,6 +174,6 @@ public class TrainerService {
     public List<Training> getTrainerTrainings(String username,
                                               LocalDate from, LocalDate to,
                                               String traineeName) {
-        return trainingDao.findByTrainerCriteria(username, from, to, traineeName);
+        return trainingRepository.findByTrainerCriteria(username, from, to, traineeName);
     }
 }

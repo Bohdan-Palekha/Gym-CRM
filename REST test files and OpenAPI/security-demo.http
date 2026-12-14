@@ -1,0 +1,353 @@
+
+# Security demo for the REST Client extension (humao.rest-client).
+#
+# Run it TOP TO BOTTOM: later requests reuse values captured by earlier ones (usernames, passwords, tokens).
+# Every run registers fresh users, so it can be repeated against the same database. Needs the stack up
+# (`docker compose up`, profile dev) or gym-crm + trainer-workload running locally with the local/dev profile.
+#
+# Steps 15-27 are the OBJECT-LEVEL AUTHORIZATION checks (OWASP API1, "BOLA"): a valid token is not enough, the
+# caller must also be the owner of the account in the URL. Steps 28-31 are the actuator lock-down.
+# The destructive steps (deactivating the main demo user) are LAST on purpose: they would break everything after them.
+
+@BASE_URL = http://localhost:8080
+@WORKLOAD_URL = http://localhost:8082
+
+# actuator scraper account: the local/dev profiles default to this password.
+# stg/prod have no default: set ACTUATOR_PASSWORD there and change it here
+@ACTUATOR_USER = actuator
+@ACTUATOR_PASSWORD = local-actuator-scrape-password
+
+
+### 0. Health check -> expect 200 and ONLY {"status":"UP"}
+# anonymous callers (container HEALTHCHECK, load balancers) get the status, not the component details
+GET {{BASE_URL}}/actuator/health
+
+
+### 1. TASK 2 — a protected endpoint with no token at all -> expect 401
+GET {{BASE_URL}}/api/trainees/no.such.user
+
+
+### 2. Register a trainee -> expect 201
+# TASK 2 exception + TASK 4 (hashing) + TASK 8 (bearer token on registration)
+# @name registerTrainee
+POST {{BASE_URL}}/api/trainees
+Content-Type: application/json
+
+{
+  "firstName": "Alice",
+  "lastName": "Demo",
+  "dateOfBirth": "1998-05-12",
+  "address": "12 River Road, Springfield"
+}
+
+###
+# File variables populated from registerTrainee's latest response
+# Run the registration request before using these variables.
+@username = {{registerTrainee.response.body.$.username}}
+@password = {{registerTrainee.response.body.$.password}}
+@regToken = {{registerTrainee.response.body.$.token}}
+
+
+
+### 3. TASKS 3, 5 — Login with the correct generated password -> expect 200 + token
+# @name login
+POST {{BASE_URL}}/api/auth/login
+Content-Type: application/json
+
+{
+  "username": "{{username}}",
+  "password": "{{password}}"
+}
+
+###
+# File variable populated from login's latest response
+@loginToken = {{login.response.body.$.token}}
+
+### 4. Login with a wrong password -> expect 401
+POST {{BASE_URL}}/api/auth/login
+Content-Type: application/json
+
+{
+  "username": "{{username}}",
+  "password": "definitely-wrong"
+}
+
+
+### 5. TASK 8 — use the login token on a protected endpoint (your OWN profile) -> expect 200
+GET {{BASE_URL}}/api/trainees/{{username}}
+Authorization: Bearer {{loginToken}}
+
+
+### 6. Tamper with the token (one extra character tacked on) -> expect 401
+GET {{BASE_URL}}/api/trainees/{{username}}
+Authorization: Bearer {{loginToken}}XX
+
+
+### 7. TASK 7 — Logout with the valid login token -> expect 200
+POST {{BASE_URL}}/api/auth/logout
+Authorization: Bearer {{loginToken}}
+
+
+### 8. Reuse the EXACT same (now logged-out) token -> expect 401, not because it expired
+GET {{BASE_URL}}/api/trainees/{{username}}
+Authorization: Bearer {{loginToken}}
+
+
+### 9. TASK 6 — brute force: register a throwaway victim, separate from the main demo user
+# @name registerVictim
+POST {{BASE_URL}}/api/trainees
+Content-Type: application/json
+
+{
+  "firstName": "Vic",
+  "lastName": "Tim"
+}
+
+###
+# File variables populated from registerVictim's latest response
+@victimUsername = {{registerVictim.response.body.$.username}}
+@victimPassword = {{registerVictim.response.body.$.password}}
+
+### 10. Wrong password, attempt 1 of 3 -> expect 401
+POST {{BASE_URL}}/api/auth/login
+Content-Type: application/json
+
+{
+  "username": "{{victimUsername}}",
+  "password": "wrong-1"
+}
+
+
+### 11. Wrong password, attempt 2 of 3 -> expect 401
+POST {{BASE_URL}}/api/auth/login
+Content-Type: application/json
+
+{
+  "username": "{{victimUsername}}",
+  "password": "wrong-2"
+}
+
+
+### 12. Wrong password, attempt 3 of 3 -> expect 401 (this is the one that trips the lock)
+POST {{BASE_URL}}/api/auth/login
+Content-Type: application/json
+
+{
+  "username": "{{victimUsername}}",
+  "password": "wrong-3"
+}
+
+
+### 13. The CORRECT password, right after -> expect 423 Locked anyway
+POST {{BASE_URL}}/api/auth/login
+Content-Type: application/json
+
+{
+  "username": "{{victimUsername}}",
+  "password": "{{victimPassword}}"
+}
+
+
+### 14. TASK 9 — CORS: check the response headers for Access-Control-Allow-Origin -> expect 200
+GET {{BASE_URL}}/api/trainees/{{username}}
+Authorization: Bearer {{regToken}}
+Origin: https://exame.com
+
+
+# ============================================================================================================
+# OBJECT-LEVEL AUTHORIZATION (BOLA)
+# Alice holds a perfectly valid token. It must still not open anybody else's account.
+# Every denial below is 403 with {"status":403,"message":"You do not have permission to perform this action."}
+# ============================================================================================================
+
+### 15. Register a second trainee (Bob), the account Alice will try to reach -> expect 201
+# @name registerBob
+POST {{BASE_URL}}/api/trainees
+Content-Type: application/json
+
+{
+  "firstName": "Bob",
+  "lastName": "Victim"
+}
+
+###
+# File variables populated from registerBob's latest response
+@bobUsername = {{registerBob.response.body.$.username}}
+@bobToken = {{registerBob.response.body.$.token}}
+
+### 16. Register a trainer (Marcus) -> expect 201
+# @name registerTrainer
+POST {{BASE_URL}}/api/trainers
+Content-Type: application/json
+
+{
+  "firstName": "Marcus",
+  "lastName": "Coach",
+  "specialization": "YOGA"
+}
+
+###
+# File variables populated from registerTrainer's latest response
+@trainerUsername = {{registerTrainer.response.body.$.username}}
+@trainerToken = {{registerTrainer.response.body.$.token}}
+
+### 17. Alice reads BOB's profile with her own valid token -> expect 403 (was 200 before the ownership checks)
+GET {{BASE_URL}}/api/trainees/{{bobUsername}}
+Authorization: Bearer {{regToken}}
+
+
+### 18. Alice tries to rewrite Bob's profile -> expect 403
+PUT {{BASE_URL}}/api/trainees/{{bobUsername}}
+Authorization: Bearer {{regToken}}
+Content-Type: application/json
+
+{
+  "firstName": "Hacked",
+  "lastName": "Hacked",
+  "isActive": true
+}
+
+
+### 19. Alice tries to deactivate Bob -> expect 403
+PATCH {{BASE_URL}}/api/trainees/{{bobUsername}}/status
+Authorization: Bearer {{regToken}}
+Content-Type: application/json
+
+{
+  "isActive": false
+}
+
+
+### 20. Alice tries to delete Bob -> expect 403
+DELETE {{BASE_URL}}/api/trainees/{{bobUsername}}
+Authorization: Bearer {{regToken}}
+
+
+### 21. Bob's data is untouched -> expect 200, firstName still "Bob", isActive still true
+# requests 17-20 were refused BEFORE any data access, so nothing was renamed, deactivated or deleted
+GET {{BASE_URL}}/api/trainees/{{bobUsername}}
+Authorization: Bearer {{bobToken}}
+
+
+### 22. A username that does not exist, with Alice's token -> expect the SAME 403 as in 17
+# 403 whether the account exists or not, so the API cannot be used to find out which usernames are taken.
+# (compare with request 1: no token at all is 401, a token without ownership is 403)
+GET {{BASE_URL}}/api/trainees/no.such.user
+Authorization: Bearer {{regToken}}
+
+
+### 23. The trainer tries to read Alice's trainee profile -> expect 403
+GET {{BASE_URL}}/api/trainees/{{username}}
+Authorization: Bearer {{trainerToken}}
+
+
+### 24. Alice tries to read the trainer's profile -> expect 403
+GET {{BASE_URL}}/api/trainers/{{trainerUsername}}
+Authorization: Bearer {{regToken}}
+
+
+### 25. Alice schedules a training with Marcus: she is a participant -> expect 200
+# only the trainee or the trainer named in the request may schedule it
+POST {{BASE_URL}}/api/trainings
+Authorization: Bearer {{regToken}}
+Content-Type: application/json
+
+{
+  "traineeUsername": "{{username}}",
+  "trainerUsername": "{{trainerUsername}}",
+  "trainingName": "Morning Yoga",
+  "trainingDate": "2030-01-15",
+  "trainingDuration": 60
+}
+
+
+### 26. Bob tries to schedule that same training between Alice and Marcus -> expect 403
+# Bob is neither the trainee nor the trainer of it
+POST {{BASE_URL}}/api/trainings
+Authorization: Bearer {{bobToken}}
+Content-Type: application/json
+
+{
+  "traineeUsername": "{{username}}",
+  "trainerUsername": "{{trainerUsername}}",
+  "trainingName": "Morning Yoga",
+  "trainingDate": "2030-01-15",
+  "trainingDuration": 60
+}
+
+
+### 27. Marcus lists HIS OWN trainings -> expect 200 and the "Morning Yoga" from request 25
+GET {{BASE_URL}}/api/trainers/{{trainerUsername}}/trainings
+Authorization: Bearer {{trainerToken}}
+
+
+# ============================================================================================================
+# ACTUATOR
+# health and info are anonymous; metrics and prometheus need the scraper account (HTTP basic).
+# A normal user's JWT does not open them.
+# ============================================================================================================
+
+### 28. Prometheus without credentials -> expect 401
+GET {{BASE_URL}}/actuator/prometheus
+
+
+### 29. Prometheus with a valid USER token -> expect 401 (a login is not a scrape credential)
+GET {{BASE_URL}}/actuator/prometheus
+Authorization: Bearer {{regToken}}
+
+
+### 30. Prometheus with the scraper account -> expect 200
+# search the body for gym_outbox_pending: notifications committed but not yet published to the broker.
+# It should be 0 a second or so after request 25; a value that keeps growing means the broker is down
+GET {{BASE_URL}}/actuator/prometheus
+Authorization: Basic {{ACTUATOR_USER}}:{{ACTUATOR_PASSWORD}}
+
+
+### 31. Metrics without credentials -> expect 401
+GET {{BASE_URL}}/actuator/metrics
+
+
+# ============================================================================================================
+# TRAINER-WORKLOAD-SERVICE (port 8082)
+# Service-to-service only. A valid token is minted by gym-crm's InterServiceTokenProvider with the shared
+# INTERNAL_JWT_SECRET, and there is deliberately no way to obtain one over HTTP, so only the refusals are shown here.
+# ============================================================================================================
+
+### 32. Read a trainer's workload with no token -> expect 401
+GET {{WORKLOAD_URL}}/api/trainer-workloads/{{trainerUsername}}
+
+
+### 33. ...and with a perfectly valid gym-crm USER token -> expect 401
+# it is signed with a different secret and carries no service audience: users cannot talk to this service
+GET {{WORKLOAD_URL}}/api/trainer-workloads/{{trainerUsername}}
+Authorization: Bearer {{regToken}}
+
+
+# ============================================================================================================
+# DESTRUCTIVE: these break the main demo user, so they are last
+# ============================================================================================================
+
+### 34. BONUS — deactivate the main demo user -> expect 200
+PATCH {{BASE_URL}}/api/trainees/{{username}}/status
+Authorization: Bearer {{regToken}}
+Content-Type: application/json
+
+{
+  "isActive": false
+}
+
+
+### 35. Reuse that same token again, right away -> expect 401 (not just future logins - NOW)
+GET {{BASE_URL}}/api/trainees/{{username}}
+Authorization: Bearer {{regToken}}
+
+
+### 36. Try logging in again with the (still technically correct) password -> expect 403, not 401
+# this 403 is the disabled-account answer, a different message from the "no permission" 403 in 17-26
+POST {{BASE_URL}}/api/auth/login
+Content-Type: application/json
+
+{
+  "username": "{{username}}",
+  "password": "{{password}}"
+}

@@ -3,6 +3,10 @@ package com.gymcrm.workload.logging;
 import jakarta.servlet.http.HttpServletResponse;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
+import org.slf4j.LoggerFactory;
+import ch.qos.logback.core.read.ListAppender;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.classic.Logger;
 import org.junit.jupiter.api.Test;
 import org.slf4j.MDC;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -10,6 +14,7 @@ import org.springframework.mock.web.MockHttpServletResponse;
 
 import java.io.IOException;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -124,5 +129,35 @@ class TransactionLoggingFilterTest {
         MockHttpServletResponse response = new MockHttpServletResponse();
 
         assertDoesNotThrow(() -> filter.doFilter(request, response, (req, res) -> { }));
+    }
+
+    @Test
+    @DisplayName("Spring Framework 7 requires a request cache limit: it bounds what is logged, not what the application reads")
+    void requestCacheLimit_doesNotTruncateWhatTheApplicationReads() throws Exception {
+        Logger logbackLogger = (Logger) LoggerFactory.getLogger(TransactionLoggingFilter.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logbackLogger.addAppender(appender);
+        try {
+            String hugeBody = "{\"data\":\"" + "x".repeat(50_000) + "\"}";
+            MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/trainer-workloads");
+            request.setContent(hugeBody.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            MockHttpServletResponse response = new MockHttpServletResponse();
+            AtomicReference<Integer> bytesSeenByTheApplication = new AtomicReference<>();
+
+            filter.doFilter(request, response, (req, res) -> {
+                bytesSeenByTheApplication.set(req.getInputStream().readAllBytes().length);
+                ((HttpServletResponse) res).setStatus(400);
+            });
+
+            assertEquals(hugeBody.length(), bytesSeenByTheApplication.get(),
+                    "the cache limit must not truncate the body the application receives");
+            String logged = appender.list.stream().map(ILoggingEvent::getFormattedMessage)
+                    .collect(Collectors.joining("\n"));
+            assertTrue(logged.contains("...(truncated)"));
+            assertTrue(logged.length() < 3_000, "the log line must stay small, was " + logged.length());
+        } finally {
+            logbackLogger.detachAppender(appender);
+        }
     }
 }

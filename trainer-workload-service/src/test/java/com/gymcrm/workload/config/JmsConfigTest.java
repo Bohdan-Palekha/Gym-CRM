@@ -1,7 +1,6 @@
 package com.gymcrm.workload.config;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import tools.jackson.databind.json.JsonMapper;
 import com.gymcrm.workload.dto.ActionType;
 import com.gymcrm.workload.dto.TrainerWorkloadRequest;
 import jakarta.jms.Connection;
@@ -17,7 +16,7 @@ import org.springframework.jms.config.DefaultJmsListenerContainerFactory;
 import org.springframework.jms.config.JmsListenerEndpoint;
 import org.springframework.jms.connection.CachingConnectionFactory;
 import org.springframework.jms.listener.DefaultMessageListenerContainer;
-import org.springframework.jms.support.converter.MappingJackson2MessageConverter;
+import org.springframework.jms.support.converter.JacksonJsonMessageConverter;
 
 import java.time.LocalDate;
 
@@ -73,8 +72,8 @@ class JmsConfigTest {
     @Test
     @DisplayName("message converter writes JSON as a TextMessage, with a synthetic (non-FQCN) type-id property")
     void messageConverter_producesPlainJsonTextWithSyntheticTypeId() throws JMSException {
-        ObjectMapper objectMapper = new ObjectMapper().registerModule(new JavaTimeModule());
-        MappingJackson2MessageConverter converter = config.jacksonJmsMessageConverter(objectMapper);
+        JsonMapper objectMapper = JsonMapper.builder().build(); //java.time support is built into Jackson 3
+        JacksonJsonMessageConverter converter = config.jacksonJmsMessageConverter(objectMapper);
         Session session = mock(Session.class);
         TextMessage textMessage = mock(TextMessage.class);
         when(session.createTextMessage(anyString())).thenReturn(textMessage);
@@ -92,8 +91,8 @@ class JmsConfigTest {
     @DisplayName("REGRESSION: the converter can read back a message it wrote, through a real JMS session "
             + "(a null type-id property name previously made every incoming message throw)")
     void messageConverter_roundTripsSendAndReceiveThroughRealSession() throws Exception {
-        ObjectMapper objectMapper = new ObjectMapper().registerModule(new JavaTimeModule());
-        MappingJackson2MessageConverter converter = config.jacksonJmsMessageConverter(objectMapper);
+        JsonMapper objectMapper = JsonMapper.builder().build(); //java.time support is built into Jackson 3
+        JacksonJsonMessageConverter converter = config.jacksonJmsMessageConverter(objectMapper);
         TrainerWorkloadRequest request = new TrainerWorkloadRequest(
                 "john.smith", "John", "Smith", true, LocalDate.of(2026, 3, 1), 60, ActionType.ADD);
         ActiveMQConnectionFactory embeddedFactory = new ActiveMQConnectionFactory(
@@ -114,7 +113,7 @@ class JmsConfigTest {
             + "and a non-null error handler")
     void listenerContainerFactory_isConfiguredCorrectly() {
         ActiveMQConnectionFactory connectionFactory = new ActiveMQConnectionFactory("tcp://broker:61616");
-        MappingJackson2MessageConverter converter = config.jacksonJmsMessageConverter(new ObjectMapper());
+        JacksonJsonMessageConverter converter = config.jacksonJmsMessageConverter(JsonMapper.builder().build());
 
         DefaultJmsListenerContainerFactory factory =
                 config.trainerWorkloadJmsListenerContainerFactory(connectionFactory, converter);

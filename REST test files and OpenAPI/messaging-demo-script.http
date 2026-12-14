@@ -1,0 +1,135 @@
+
+
+@gymCrmBase = http://localhost:8080
+@workloadBase = http://localhost:8082
+@activeMqConsole = http://localhost:8161
+
+### 0a. Sanity check — both services are visible in the Eureka registry.
+GET http://localhost:8761/eureka/apps
+Accept: application/json
+
+
+### 0b. Bonus check
+### ActiveMQ http://localhost:8161/admin/queues.jsp 
+GET {{activeMqConsole}}/admin/xml/queues.jsp
+Authorization: Basic YWRtaW46YWRtaW4=
+
+
+### 1. Register a trainer
+# @name registerTrainer
+POST {{gymCrmBase}}/api/trainers
+Content-Type: application/json
+
+{
+  "firstName": "Marcus",
+  "lastName": "Demo",
+  "specialization": "YOGA"
+}
+
+
+### 2. Register a trainee
+# @name registerTrainee
+POST {{gymCrmBase}}/api/trainees
+Content-Type: application/json
+
+{
+  "firstName": "Alice",
+  "lastName": "Demo",
+  "dateOfBirth": "1998-05-12",
+  "address": "12 River Road, Springfield"
+}
+
+
+### 3. add a training session.
+@trainerUsername = {{registerTrainer.response.body.$.username}}
+@traineeUsername = {{registerTrainee.response.body.$.username}}
+@traineeToken = {{registerTrainee.response.body.$.token}}
+
+POST {{gymCrmBase}}/api/trainings
+Authorization: Bearer {{traineeToken}}
+Content-Type: application/json
+
+{
+  "traineeUsername": "{{traineeUsername}}",
+  "trainerUsername": "{{trainerUsername}}",
+  "trainingName": "Live Demo Session",
+  "trainingDate": "2026-08-12",
+  "trainingDuration": 60
+}
+
+
+### 4. Ask trainer-workload-service directly for that trainer's August total
+@demoServiceToken = eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJneW0tY3JtLXNlcnZpY2UiLCJzY29wZSI6IklOVEVSTkFMX1NFUlZJQ0UiLCJ0YXJnZXRTZXJ2aWNlIjoidHJhaW5lci13b3JrbG9hZC1zZXJ2aWNlIiwiaWF0IjoxNzg2NTY2NDM3LCJleHAiOjE4MTgxMDI0MzcsImp0aSI6ImRlbW8tdG9rZW4tZml4ZWQtMDAwMSJ9.qIdHlR7ZnsJRYYGmHA2ngjvX1WfU1u6Sfl0S6PAe_JU
+
+# @name monthlyWorkload
+GET {{workloadBase}}/api/trainer-workloads/{{trainerUsername}}/years/2026/months/8
+Authorization: Bearer {{demoServiceToken}}
+Accept: application/json
+
+### Expect trainingSummaryDuration: 60 — that number crossing services, over a message queue
+### this time instead of a direct call, is the whole point.
+
+
+### 5. Same call, no token
+GET {{workloadBase}}/api/trainer-workloads/{{trainerUsername}}/years/2026/months/8
+Accept: application/json
+
+### Expect 401.
+
+
+### 6. Add a second training so the delete step below has more than one to remove.
+POST {{gymCrmBase}}/api/trainings
+Authorization: Bearer {{traineeToken}}
+Content-Type: application/json
+
+{
+  "traineeUsername": "{{traineeUsername}}",
+  "trainerUsername": "{{trainerUsername}}",
+  "trainingName": "Second Demo Session",
+  "trainingDate": "2026-08-12",
+  "trainingDuration": 30
+}
+
+### Re-run request 4  should now  be 90
+
+
+
+### 7. Delete the trainee. This cascades: every training that trainee had is removed, and
+### TraineeService reports each one to trainer-workload-service as its own DELETE message.
+DELETE {{gymCrmBase}}/api/trainees/{{traineeUsername}}
+Authorization: Bearer {{traineeToken}}
+
+### Re-run request 4 one more time — trainingSummaryDuration should be back to 0.
+
+
+### 8. Swagger / OpenAPI contract for trainer-workload-service
+GET {{workloadBase}}/v3/api-docs
+Accept: application/json
+
+#d
+
+POST {{workloadBase}}/api/trainer-workloads/_demo
+Authorization: Bearer {{demoServiceToken}}
+Accept: application/json
+
+
+### 9. ActiveMQ web console
+### http://localhost:8161/admin (admin/admin).
+
+
+### 10. Dead letter queue — send an invalid message
+POST {{workloadBase}}/api/trainer-workloads/_demo/publish-raw-message
+Authorization: Bearer {{demoServiceToken}}
+Content-Type: application/json
+
+{
+  "traineeUsername": "",
+  "trainerUsername": "{{trainerUsername}}",
+  "trainingName": "Second Demo Session",
+  "trainingDate": "2026-08-12",
+  "trainingDuration": 30
+}
+
+### 11. Resilience
+
+### 12. Horizontal scaling of consumers

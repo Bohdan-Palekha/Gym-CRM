@@ -17,7 +17,7 @@ import java.util.Optional;
 import java.util.stream.Collectors;
 
 //info — service/facade layer entry + exit (business operations)
-//debug — dao/util layer entry + exit (infrastructure)
+//debug — util layer entry + exit (infrastructure); repository calls are visible through hibernate's own SQL logging
 //warn  — any method returns empty optional (unexpected absence)
 //error — any exception thrown (with full stack trace)
 @Aspect
@@ -31,9 +31,6 @@ public class LoggingAspect {
     @Pointcut(Pointcuts.SERVICE)
     private void serviceLayer() {}
 
-    @Pointcut(Pointcuts.DAO)
-    private void daoLayer() {}
-
     @Pointcut(Pointcuts.FACADE)
     private void facadeLayer() {}
 
@@ -43,7 +40,7 @@ public class LoggingAspect {
     @Pointcut(Pointcuts.CONTROLLER)
     private void controllerLayer() {}
 
-    @Pointcut("serviceLayer() || daoLayer() || facadeLayer() || utilLayer() || controllerLayer()")
+    @Pointcut("serviceLayer() || facadeLayer() || utilLayer() || controllerLayer()")
     private void applicationLayer() {}
 
     // around
@@ -98,7 +95,7 @@ public class LoggingAspect {
         }
     }
 
-    //service and controller log; at debug shows dao, facade, util logs
+    //service and controller log; at debug shows facade, util logs
     private boolean isInfoLevel(ProceedingJoinPoint joinPoint) {
         String packageName = joinPoint.getTarget().getClass().getPackageName();
         return packageName.contains(".service") || packageName.contains(".controller");

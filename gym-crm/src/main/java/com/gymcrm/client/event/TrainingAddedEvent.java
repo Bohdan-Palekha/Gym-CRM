@@ -4,7 +4,7 @@ import com.gymcrm.model.Training;
 import org.springframework.context.ApplicationEvent;
 
 //published after a training is saved
-//consumed by TrainerWorkloadEventListener, AFTER_COMMIT for workload service
+//consumed synchronously by outbox.OutboxRecorder, inside the publisher's transaction
 public class TrainingAddedEvent extends ApplicationEvent {
 
     private final Training training;

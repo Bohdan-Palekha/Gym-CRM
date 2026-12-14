@@ -1,6 +1,6 @@
 package com.gymcrm.security;
 
-import com.gymcrm.dao.UserDao;
+import com.gymcrm.repository.UserRepository;
 import com.gymcrm.metrics.GymMetrics;
 import com.gymcrm.model.Trainee;
 import com.gymcrm.model.Trainer;
@@ -33,13 +33,13 @@ class AuthenticationEventListenerTest {
     @Mock
     private GymMetrics gymMetrics;
     @Mock
-    private UserDao userDao;
+    private UserRepository userRepository;
 
     private AuthenticationEventListener listener;
 
     @BeforeEach
     void setUp() {
-        listener = new AuthenticationEventListener(loginAttemptService, gymMetrics, userDao);
+        listener = new AuthenticationEventListener(loginAttemptService, gymMetrics, userRepository);
     }
 
     @Test
@@ -55,7 +55,7 @@ class AuthenticationEventListenerTest {
 
         verify(loginAttemptService).loginSucceeded("alice.nguyen");
         verify(gymMetrics).recordTraineeAuthSuccess();
-        verifyNoInteractions(userDao);
+        verifyNoInteractions(userRepository);
     }
 
     @Test
@@ -79,7 +79,7 @@ class AuthenticationEventListenerTest {
         Authentication attempted = new UsernamePasswordAuthenticationToken("alice.nguyen", "wrong");
         Trainee trainee = new Trainee();
         trainee.setUsername("alice.nguyen");
-        when(userDao.findByUsername("alice.nguyen")).thenReturn(Optional.of(trainee));
+        when(userRepository.findByUsername("alice.nguyen")).thenReturn(Optional.of(trainee));
 
         listener.onBadCredentials(new AuthenticationFailureBadCredentialsEvent(
                 attempted, new BadCredentialsException("Bad credentials")));
@@ -93,7 +93,7 @@ class AuthenticationEventListenerTest {
     @DisplayName("bad credentials for an unknown username still counts toward the lockout and records a role-agnostic failure")
     void badCredentials_unknownUsername_countsAndRecordsUnknownFailure() {
         Authentication attempted = new UsernamePasswordAuthenticationToken("ghost", "whatever");
-        when(userDao.findByUsername("ghost")).thenReturn(Optional.empty());
+        when(userRepository.findByUsername("ghost")).thenReturn(Optional.empty());
 
         listener.onBadCredentials(new AuthenticationFailureBadCredentialsEvent(
                 attempted, new BadCredentialsException("Bad credentials")));

@@ -10,6 +10,7 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.DisabledException;
 import org.springframework.security.authentication.LockedException;
 import org.springframework.security.core.AuthenticationException;
@@ -60,6 +61,15 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.LOCKED,
                 "Account temporarily locked after too many failed login attempts. Try again later.",
                 request, null);
+    }
+
+    //thrown by @PreAuthorize (AuthorizationDeniedException is a subtype since Spring Security 6.3)
+    //it MUST be handled explicitly: the catch-all Exception handler below would otherwise turn every
+    //authorization failure into a 500 instead of a 403
+    @ExceptionHandler(AccessDeniedException.class)
+    public ResponseEntity<ErrorResponse> handleAccessDenied(AccessDeniedException ex, HttpServletRequest request) {
+        log.warn("403 Forbidden on {} {}: {}", request.getMethod(), request.getRequestURI(), ex.getMessage());
+        return build(HttpStatus.FORBIDDEN, "You do not have permission to perform this action.", request, null);
     }
 
     //deactivated users cannot log in
